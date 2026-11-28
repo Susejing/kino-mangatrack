@@ -1096,7 +1096,7 @@
 // Las dos son aditivas: un Kino más antiguo lo ignora y sigue con la
 // tira vertical de siempre, sin queja ni rechazo.
 
-const VERSION = "0.4.98";
+const VERSION = "0.4.99";
 const BASE = "https://www.leercapitulo.co";   // base de los helpers de LeerCapitulo
 // Capítulos que se muestran a la vez en el detalle de una serie (una
 // "ventana"): el estado de una pantalla de Kino admite 64 KB y una
@@ -2210,6 +2210,17 @@ function smCards(arr, max) {
   }
   log("SM tarjetas: " + out.length);
   return out;
+}
+
+// v0.4.99 — búsqueda DENTRO del catálogo +18: el endpoint adultos
+// obedece q= (verificado en vivo: «madre» trae 521). Tanda única de
+// 48 (el buscador de la pantalla de búsqueda no pagina en ninguna
+// fuente).
+async function smBuscarAdultos(q) {
+  const qq = String(q || "").trim();
+  if (qq.length < 2) return [];
+  const j = await smGet("/api/series-locales/adultos?orden=vistos&pageSize=48&q=" + encodeURIComponent(qq));
+  return smCardsAdultos((j && j.items) || [], 48);
 }
 
 // Búsqueda: search-candidates (q es EL parámetro; take hasta 120). Se
@@ -7162,19 +7173,27 @@ function readerTree(state) {
 function searchTree(state) {
   const q = typeof state.resultsQ === "string" ? state.resultsQ : "";
   const results = Array.isArray(state.results) ? state.results : null;
+  // v0.4.99 — ShadeManga: desplegable de sección en su buscador
+  // (Todo el sitio / Solo +18, el catálogo adultos con su q= propio).
+  const sec = state.resultsSec === "adultos" ? "adultos" : "";
+  const esSm = fuenteActiva().id === "shademanga";
+  const hijosBusca = [{
+    type: "TextField", key: "q", kind: "search", value: q,
+    labelText: "Título", labelTextEn: "Title",
+    hintText: "P. ej. one piece", hintEn: "e.g. one piece",
+    required: true }];
+  if (esSm) hijosBusca.push({
+    type: "DropdownButton", key: "sec", value: sec,
+    labelText: "Sección", labelTextEn: "Section",
+    options: [{ value: "", label: "Todo el sitio" }, { value: "adultos", label: "Solo +18" }] });
+  hijosBusca.push({ type: "ElevatedButton", icon: "search",
+    labelText: "Buscar", labelTextEn: "Search", submit: true });
   return {
     type: "Scaffold",
     appBar: { type: "AppBar", key: "barSearch", title: "Buscar manga", titleEn: "Search manga", actions: [] },
     body: { type: "SingleChildScrollView", key: "searchBody", children: [{
       type: "Column", children: [
-        { type: "Form", key: "search", onSubmitted: "search", gap: 8, padding: 16, children: [
-          { type: "TextField", key: "q", kind: "search", value: q,
-            labelText: "Título", labelTextEn: "Title",
-            hintText: "P. ej. one piece", hintEn: "e.g. one piece",
-            required: true },
-          { type: "ElevatedButton", icon: "search", labelText: "Buscar", labelTextEn: "Search",
-            submit: true },
-        ] },
+        { type: "Form", key: "search", onSubmitted: "search", gap: 8, padding: 16, children: hijosBusca },
         results
           ? (results.length ? gridOf(decoraNueva(results), VACIO_BUSQUEDA) : VACIO_BUSQUEDA)
           : { type: "Text", text: "Escribe un título y pulsa Buscar.",
@@ -8533,6 +8552,12 @@ export async function screenEvent(ev) {
     if (name === "search") {
       const q = String((ev.value && ev.value.q) || "").trim();
       if (!q) return { toast: "Escribe un título." };
+      // v0.4.99 — ShadeManga: el desplegable de la pantalla de busca
+      // elige sección (Todo el sitio / Solo +18). BUG de la 0.4.95
+      // arreglado de paso: la pantalla de búsqueda tenía su propia
+      // cadena de fuentes y ShadeManga NO estaba (caía al scraping de
+      // /manga/?q=, que su muro niega): buscar no devolvía nada.
+      const sec = String((ev.value && ev.value.sec) || "");
       const f = fuenteActiva();
       let results = [];
       if (f.id === "mangadex") {
@@ -8550,6 +8575,8 @@ export async function screenEvent(ev) {
         // v0.4.29 — sus portadas al almacén; el dibujado las toma de
         // ahí (el estado viaja con URLs cortas: 64 KB de tope).
         try { await mwPrecarga(results, 8); } catch (e) { log("MW portadas búsqueda: " + ((e && e.message) || e)); }
+      } else if (f.id === "shademanga") {
+        results = sec === "adultos" ? await smBuscarAdultos(q) : await smBuscar(q);
       } else {
         // v0.4.25 — LeerCapitulo: "/?s=" ya no busca (devuelve la portada);
         // el buscador del sitio es ahora la página del catálogo con ?q=.
@@ -8559,7 +8586,7 @@ export async function screenEvent(ev) {
         const html = await getHtmlDe(f, ruta);
         results = cardsDe(f, html, 30);
       }
-      return { state: { results: results, resultsQ: q },
+      return { state: { results: results, resultsQ: q, resultsSec: sec },
 
         toast: results.length ? results.length + " resultados" : "Sin resultados" };
     }
