@@ -1096,7 +1096,7 @@
 // Las dos son aditivas: un Kino más antiguo lo ignora y sigue con la
 // tira vertical de siempre, sin queja ni rechazo.
 
-const VERSION = "0.4.95";
+const VERSION = "0.4.96";
 const BASE = "https://www.leercapitulo.co";   // base de los helpers de LeerCapitulo
 // Capítulos que se muestran a la vez en el detalle de una serie (una
 // "ventana"): el estado de una pantalla de Kino admite 64 KB y una
@@ -2171,7 +2171,11 @@ async function mbImages(url) {
 // el pintor dibuja directo con la presentación (imgHeadersDeUrl) y la
 // ruta de respaldo queda documentada por si el teléfono la pide.
 const SM_BASE = "https://shademanga.com";
-const ORDEN_SM = [["vistos", "Populares"], ["recientes", "Recientes"]];
+// v0.4.96 — «Recientes» por defecto: es el ÚNICO orden con páginas de
+// verdad en la API (page/pageSize/totalPages); «Populares» es una
+// lista fija (popular no pagina: verificado, skip/page/offset se
+// ignoran). El catálogo de la casa crece por actividad reciente.
+const ORDEN_SM = [["recientes", "Recientes"], ["vistos", "Populares"]];
 
 async function smGet(ruta) {
   const r = await kino.fetch(SM_BASE + ruta, {
@@ -2217,20 +2221,46 @@ async function smBuscar(q) {
   return smCards(arr, 30);
 }
 
-// Catálogo: «Populares» es la lista fija por géneros (una sola página,
-// sin paginación en la API) y «Recientes» trae páginas de verdad
+// Catálogo (v0.4.96, ampliado): con género usa search-candidates con
+// tags= (verificado: el filtro obedece; tanda de 120 navegable en
+// ventanas). Sin género: «Populares» es la lista fija por géneros (la
+// API de popular NO pagina: skip/page/offset se ignoran, verificado)
+// y «Recientes» (el orden POR DEFECTO) trae páginas de verdad
 // (page/pageSize/totalPages).
 async function smCatalog(cat, page1) {
-  if ((cat && cat.order) === "recientes") {
-    const j = await smGet("/api/series-locales/capitulos/recientes?page=" + page1 + "&pageSize=30");
-    const arr = ((j && j.items) || []).map((it) => (it && it.serie) || {}).filter(Boolean);
-    const items = smCards(arr, 30);
-    return { items: items, mas: !!(j && j.page < j.totalPages) };
+  if (cat && cat.genre) {
+    const j = await smGet("/api/series-locales/search-candidates?q=&includeAdult=true"
+      + "&showSinPortada=false&take=120&tags=" + encodeURIComponent(cat.genre));
+    const arr = Array.isArray(j) ? j : ((j && j.items) || []);
+    return { items: smCards(arr, 120), mas: false };
   }
-  const j = await smGet("/api/series-locales/popular");
-  const arr = (Array.isArray(j) ? j : []).flatMap((g) => (g && g.series) || []);
+  if ((cat && cat.order) === "vistos") {
+    const j = await smGet("/api/series-locales/popular");
+    const arr = (Array.isArray(j) ? j : []).flatMap((g) => (g && g.series) || []);
+    return { items: smCards(arr, 30), mas: false };
+  }
+  const j = await smGet("/api/series-locales/capitulos/recientes?page=" + page1 + "&pageSize=30");
+  const arr = ((j && j.items) || []).map((it) => (it && it.serie) || {}).filter(Boolean);
   const items = smCards(arr, 30);
-  return { items: items, mas: false };
+  return { items: items, mas: !!(j && j.page < j.totalPages) };
+}
+
+// Los géneros del desplegable: la lista oficial vive en /tags (158
+// entradas, verificada); se baja UNA vez y queda en el almacén
+// ("smTags", el patrón de lxTags). Mientras no esté, un puñado fijo.
+const SM_TAGS_BASE = ["Acción", "Aventura", "Comedia", "Drama", "Fantasía",
+  "Isekai", "Romance", "Ciencia Ficción", "Slice of Life", "Deportes",
+  "Sobrenatural", "Misterio", "Terror", "Psicológica", "Ecchi", "Yaoi", "Yuri"];
+
+function smGeneros() {
+  const base = [["", "Todos los géneros"]];
+  const t = getJson("smTags", null);
+  const lista = Array.isArray(t) && t.length ? t : SM_TAGS_BASE;
+  for (let i = 0; i < lista.length; i++) {
+    const v = String(lista[i] || "");
+    if (v) base.push([v, v]);
+  }
+  return base;
 }
 
 // La ficha completa: título, portada, sinopsis, autor, géneros (llegan
@@ -6161,7 +6191,9 @@ async function homeTree() {
       const jr = await smGet("/api/series-locales/capitulos/recientes?page=1&pageSize=20");
       recientes = smCards(((jr && jr.items) || []).map((it) => (it && it.serie) || {}).filter(Boolean), 20);
     } catch (e) { log("SM home rec: " + ((e && e.message) || e)); }
-    masPop = populares.length > 0; masRec = recientes.length > 0;
+    // v0.4.96 — populares es lista FIJA (la API no pagina): sin
+    // «Cargar más» mentiroso; recientes sí pagina desde el riel.
+    masPop = false; masRec = recientes.length > 0;
   } else {
     // v0.4.72 — armadura de la portada: LeerCapitulo y LectorXd pedían
     // su página SIN red de seguridad (esta línea es la que tumbar la
@@ -7188,7 +7220,12 @@ function catalogTree(c) {
   } else if (f.id === "mangaball") {
     drops = [catDrop("Orden", "catOrder", ORDEN_MB, c.order, "catOrder")];
   } else if (f.id === "shademanga") {
-    drops = [catDrop("Orden", "catOrder", ORDEN_SM, c.order, "catOrder")];
+    // v0.4.96 — Género (los 158 tags oficiales, bajados una vez) +
+    // Orden (Recientes por defecto: el único con páginas).
+    drops = [
+      catDrop("Género", "catGenre", smGeneros(), c.genre, "catGenre"),
+      catDrop("Orden", "catOrder", ORDEN_SM, c.order, "catOrder"),
+    ];
   } else if (f.id === "manhwaweb") {
     // v0.4.42 — el catálogo de ManhwaWeb como la página: género (27 de
     // su API), demografía aparte y el orden «Nuevas obras» por defecto.
@@ -7274,6 +7311,13 @@ async function cargarCatalogo(cat, page, conRuta) {
     const r2 = await mbCatalog(cat, page1);
     nuevos = r2.items; mas = r2.mas;
   } else if (f.id === "shademanga") {
+    // v0.4.96 — la lista de géneros se baja UNA vez para el desplegable.
+    try {
+      if (!getJson("smTags", null)) {
+        const ts = await smGet("/api/series-locales/tags");
+        if (Array.isArray(ts) && ts.length) setJson("smTags", ts);
+      }
+    } catch (e) { log("SM tags: " + ((e && e.message) || e)); }
     const r2 = await smCatalog(cat, page1);
     nuevos = r2.items; mas = r2.mas;
   } else {
@@ -7474,6 +7518,10 @@ async function cargarRiel(key) {
       } else if (f.id === "manhwaweb") {
         nuevos = mwCards(await mwGet(mwLib("publicandose", "", "", page - 1)), 20);
         try { await mwPrecarga(nuevos, 8); } catch (e) { log("MW portadas riel: " + ((e && e.message) || e)); }
+      } else if (f.id === "shademanga") {
+        // v0.4.96 — «Recientes de ShadeManga» pagina de verdad.
+        const jr = await smGet("/api/series-locales/capitulos/recientes?page=" + page + "&pageSize=20");
+        nuevos = smCards(((jr && jr.items) || []).map((it) => (it && it.serie) || {}).filter(Boolean), 20);
       }
     } else if (key === "railUpd") {
       // v0.4.68 — «Actualizados de MangaOni»: el feed /recientes SÍ
