@@ -1096,7 +1096,7 @@
 // Las dos son aditivas: un Kino más antiguo lo ignora y sigue con la
 // tira vertical de siempre, sin queja ni rechazo.
 
-const VERSION = "0.4.96";
+const VERSION = "0.4.97";
 const BASE = "https://www.leercapitulo.co";   // base de los helpers de LeerCapitulo
 // Capítulos que se muestran a la vez en el detalle de una serie (una
 // "ventana"): el estado de una pantalla de Kino admite 64 KB y una
@@ -1172,11 +1172,13 @@ function fuenteDeUrl(url) {
   // interno de la casa; el prefijo /mb/ es exclusivo, así que el id no
   // necesita forma estricta).
   if (/^[/]mb[/]t[/][^/]+$/.test(u)) return fuentePorId("mangaball");
-  // ShadeManga: series en /sm/t/<id numérico> y capítulos en
-  // /sm/c/<serieId>/<capId> (la API de capítulos pide los DOS ids:
+  // ShadeManga: series en /sm/t/<id numérico>, oneshots externas del
+  // catálogo +18 en /sm/x/<smId> y capítulos en /sm/c/<serieId>/<capId>
+  // (la API de capítulos pide los DOS ids:
   // /api/series-locales/<serie>/capitulos/<cap>/paginas). Prefijo /sm/
   // exclusivo, sin choque con /ms/ de Mangas.in.
   if (/^[/]sm[/]t[/][^/]+$/.test(u)) return fuentePorId("shademanga");
+  if (/^[/]sm[/]x[/][^/]+$/.test(u)) return fuentePorId("shademanga");
   return null;
 }
 
@@ -2171,11 +2173,10 @@ async function mbImages(url) {
 // el pintor dibuja directo con la presentación (imgHeadersDeUrl) y la
 // ruta de respaldo queda documentada por si el teléfono la pide.
 const SM_BASE = "https://shademanga.com";
-// v0.4.96 — «Recientes» por defecto: es el ÚNICO orden con páginas de
-// verdad en la API (page/pageSize/totalPages); «Populares» es una
-// lista fija (popular no pagina: verificado, skip/page/offset se
-// ignoran). El catálogo de la casa crece por actividad reciente.
-const ORDEN_SM = [["recientes", "Recientes"], ["vistos", "Populares"]];
+// v0.4.97 — el catálogo +18 de la casa entra como tercer orden:
+// /api/series-locales/adultos SÍ pagina (47.545 series, totalPages
+// 991 verificado) con su token cx_ y trae orden alfabético de verdad.
+const ORDEN_SM = [["recientes", "Recientes"], ["vistos", "Populares"], ["adultos", "+18"]];
 
 async function smGet(ruta) {
   const r = await kino.fetch(SM_BASE + ruta, {
@@ -2221,13 +2222,66 @@ async function smBuscar(q) {
   return smCards(arr, 30);
 }
 
-// Catálogo (v0.4.96, ampliado): con género usa search-candidates con
+// El token de página del catálogo +18: la casa pagina adultos con
+// «p=cx_<base64url sin relleno de {"lo":n,"so":n}»» donde
+// n = (página-1) * (pageSize/2) (receta EXACTA de la extensión de
+// referencia, verificada en vivo: página 2 trae series distintas).
+// Codificador base64url propio (sin btoa, que no está garantizado).
+function smB64url(json) {
+  const chars = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_";
+  const bytes = [];
+  for (let i = 0; i < json.length; i++) bytes.push(json.charCodeAt(i) & 255);
+  let out = "";
+  for (let i = 0; i < bytes.length; i += 3) {
+    const b1 = bytes[i], b2 = bytes[i + 1], b3 = bytes[i + 2];
+    out += chars[b1 >> 2];
+    out += chars[((b1 & 3) << 4) | ((b2 === undefined ? 0 : b2) >> 4)];
+    out += b2 === undefined ? "" : chars[((b2 & 15) << 2) | ((b3 === undefined ? 0 : b3) >> 6)];
+    out += b3 === undefined ? "" : chars[b3 & 63];
+  }
+  return out;
+}
+
+function smToken(page, pageSize) {
+  const half = (pageSize || 48) / 2;
+  const n = (Math.max(1, page) - 1) * half;
+  return "cx_" + smB64url(JSON.stringify({ lo: n, so: n }));
+}
+
+// Las tarjetas del catálogo +18: {id(0 en externas), titulo,
+// portadaUrl, externo, smId}. Las externas viajan como /sm/x/<smId>
+// (oneshots servidos por la casa) y las locales como /sm/t/<id>.
+function smCardsAdultos(arr, max) {
+  const out = [];
+  const seen = {};
+  for (let i = 0; i < arr.length && out.length < max; i++) {
+    const m = arr[i] || {};
+    const esExt = !!m.externo || !m.id;
+    const id = esExt ? String(m.smId || "") : String(m.id || "");
+    const t = clean(String(m.titulo || ""));
+    if (!id || !t || seen["x" + id]) continue;
+    seen["x" + id] = 1;
+    out.push({ url: (esExt ? "/sm/x/" : "/sm/t/") + id, title: t,
+      poster: String(m.portadaUrl || ""), label: "+18" });
+  }
+  log("SM +18 tarjetas: " + out.length);
+  return out;
+}
+
+// Catálogo (v0.4.96/0.4.97, ampliado): con género usa search-candidates con
 // tags= (verificado: el filtro obedece; tanda de 120 navegable en
 // ventanas). Sin género: «Populares» es la lista fija por géneros (la
 // API de popular NO pagina: skip/page/offset se ignoran, verificado)
 // y «Recientes» (el orden POR DEFECTO) trae páginas de verdad
-// (page/pageSize/totalPages).
+// (page/pageSize/totalPages). «+18» es el catálogo adultos con
+// paginación REAL por token cx_ (orden vistos de la casa).
 async function smCatalog(cat, page1) {
+  if (cat && cat.order === "adultos") {
+    const j = await smGet("/api/series-locales/adultos?orden=vistos&pageSize=48"
+      + (page1 > 1 ? "&p=" + encodeURIComponent(smToken(page1, 48)) : ""));
+    const items = smCardsAdultos((j && j.items) || [], 48);
+    return { items: items, mas: !!(j && j.page < j.totalPages) };
+  }
   if (cat && cat.genre) {
     const j = await smGet("/api/series-locales/search-candidates?q=&includeAdult=true"
       + "&showSinPortada=false&take=120&tags=" + encodeURIComponent(cat.genre));
@@ -2267,6 +2321,30 @@ function smGeneros() {
 // como «A, B, C») y LOS OTROS NOMBRES (titulosAlternativos, también
 // csv): viajan en meta.alts para AniTrack (la cuarta tanda).
 async function smSerie(url) {
+  const u = String(url || "");
+  // v0.4.97 — las EXTERNAS del catálogo +18 (/sm/x/<smId>): oneshots
+  // con ficha propia (/api/series-locales/ext/<smId>) y UN capítulo.
+  if (/^[/]sm[/]x[/][^/]+$/.test(u)) {
+    const smId = u.replace(/^[/]sm[/]x[/]/, "").replace(/[/]$/, "");
+    if (!smId) return { meta: { title: "Serie", poster: "", overview: "" },
+      chapters: [], aviso: "Esa serie de ShadeManga no tiene una dirección válida." };
+    let d = {};
+    try { d = await smGet("/api/series-locales/ext/" + encodeURIComponent(smId)); }
+    catch (e) {
+      log("SM ext falló (" + smId + "): " + ((e && e.message) || e));
+      return { meta: { title: "Serie", poster: "", overview: "" }, chapters: [],
+        aviso: "ShadeManga no entregó la ficha de esta serie: inténtalo de nuevo en un rato." };
+    }
+    const meta = { title: clean(String(d.titulo || smId)), poster: String(d.portadaUrl || ""),
+      overview: clean(String(d.descripcion || "")) };
+    const gens = String(d.generos || "").split(",").map((g) => g.trim()).filter(Boolean);
+    meta.generos = generosLimpia(gens);
+    if (d.autor) meta.autor = clean(String(d.autor));
+    const caps = [{ num: "1", title: "Capítulo 1",
+      url: "/sm/x/" + smId + "/" + String(d.capituloId || 1) }];
+    log("SM ext: oneshot de " + (d.totalPaginas || "?") + " páginas");
+    return { meta: meta, chapters: caps };
+  }
   const id = String(url || "").replace(/^[/]sm[/]t[/]/, "").replace(/[/]$/, "");
   if (!id) return { meta: { title: "Serie", poster: "", overview: "" },
     chapters: [], aviso: "Esa serie de ShadeManga no tiene una dirección válida." };
@@ -2315,7 +2393,21 @@ async function smSerie(url) {
 }
 
 // Las páginas: /capitulos/<capId>/paginas → {paginas:[URLs del CDN]}.
+// v0.4.97 — las externas del +18: /ext/<smId>/paginas (misma forma).
 async function smImages(url) {
+  const ux = String(url || "").match(/^[/]sm[/]x[/]([^/]+)[/]([^/]+)/);
+  if (ux) {
+    const jx = await smGet("/api/series-locales/ext/" + encodeURIComponent(ux[1]) + "/paginas");
+    const px = Array.isArray(jx && jx.paginas) ? jx.paginas : [];
+    const ox = [];
+    const sx = {};
+    for (let i = 0; i < px.length; i++) {
+      const uu = String(px[i] || "");
+      if (uu.indexOf("https://") === 0 && !sx[uu]) { sx[uu] = 1; ox.push(uu); }
+    }
+    log("SM lector ext: " + ox.length + " páginas");
+    return ox;
+  }
   const m = String(url || "").match(/^[/]sm[/]c[/]([^/]+)[/]([^/]+)/);
   if (!m) return [];
   const j = await smGet("/api/series-locales/" + encodeURIComponent(m[1])
