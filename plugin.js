@@ -1096,7 +1096,7 @@
 // Las dos son aditivas: un Kino más antiguo lo ignora y sigue con la
 // tira vertical de siempre, sin queja ni rechazo.
 
-const VERSION = "0.4.97";
+const VERSION = "0.4.98";
 const BASE = "https://www.leercapitulo.co";   // base de los helpers de LeerCapitulo
 // Capítulos que se muestran a la vez en el detalle de una serie (una
 // "ventana"): el estado de una pantalla de Kino admite 64 KB y una
@@ -2173,10 +2173,13 @@ async function mbImages(url) {
 // el pintor dibuja directo con la presentación (imgHeadersDeUrl) y la
 // ruta de respaldo queda documentada por si el teléfono la pide.
 const SM_BASE = "https://shademanga.com";
-// v0.4.97 — el catálogo +18 de la casa entra como tercer orden:
-// /api/series-locales/adultos SÍ pagina (47.545 series, totalPages
-// 991 verificado) con su token cx_ y trae orden alfabético de verdad.
-const ORDEN_SM = [["recientes", "Recientes"], ["vistos", "Populares"], ["adultos", "+18"]];
+// v0.4.97/0.4.98 — el catálogo +18 de la casa entra como tercer y
+// cuarto orden: adultos pagina de verdad (47.545 series, totalPages
+// 991 verificado) con su token cx_, obedece orden az y TAMBIÉN el
+// filtro de géneros propios (generos=, verificado: Yuri 2.154, MILF
+// 6.374, az+Ecchi 78).
+const ORDEN_SM = [["recientes", "Recientes"], ["vistos", "Populares"],
+  ["adultos", "+18 Populares"], ["adultosaz", "+18 A-Z"]];
 
 async function smGet(ruta) {
   const r = await kino.fetch(SM_BASE + ruta, {
@@ -2268,16 +2271,20 @@ function smCardsAdultos(arr, max) {
   return out;
 }
 
-// Catálogo (v0.4.96/0.4.97, ampliado): con género usa search-candidates con
-// tags= (verificado: el filtro obedece; tanda de 120 navegable en
-// ventanas). Sin género: «Populares» es la lista fija por géneros (la
-// API de popular NO pagina: skip/page/offset se ignoran, verificado)
-// y «Recientes» (el orden POR DEFECTO) trae páginas de verdad
-// (page/pageSize/totalPages). «+18» es el catálogo adultos con
-// paginación REAL por token cx_ (orden vistos de la casa).
+// Catálogo (v0.4.96-0.4.98): los órdenes «+18» usan el catálogo
+// adultos (paginación REAL por token cx_, orden vistos o az, y
+// generos= si hay género del desplegable ADULTO elegido). Con género
+// y orden general usa search-candidates con tags= (verificado: el
+// filtro obedece; tanda de 120 navegable en ventanas). «Populares»
+// es la lista fija por géneros (la API de popular NO pagina:
+// skip/page/offset se ignoran, verificado) y «Recientes» (el orden
+// POR DEFECTO) trae páginas de verdad (page/pageSize/totalPages).
 async function smCatalog(cat, page1) {
-  if (cat && cat.order === "adultos") {
-    const j = await smGet("/api/series-locales/adultos?orden=vistos&pageSize=48"
+  const orden = (cat && cat.order) || "";
+  if (orden === "adultos" || orden === "adultosaz") {
+    const j = await smGet("/api/series-locales/adultos?orden=" + (orden === "adultosaz" ? "az" : "vistos")
+      + "&pageSize=48"
+      + (cat.genre ? "&generos=" + encodeURIComponent(cat.genre) : "")
       + (page1 > 1 ? "&p=" + encodeURIComponent(smToken(page1, 48)) : ""));
     const items = smCardsAdultos((j && j.items) || [], 48);
     return { items: items, mas: !!(j && j.page < j.totalPages) };
@@ -2313,6 +2320,27 @@ function smGeneros() {
   for (let i = 0; i < lista.length; i++) {
     const v = String(lista[i] || "");
     if (v) base.push([v, v]);
+  }
+  return base;
+}
+
+// v0.4.98 — los géneros PROPIOS del catálogo +18 (los del desplegable
+// adulto de la extensión de referencia, con las etiquetas EXACTAS que
+// usa la casa en su campo generos: verificado Yuri/MILF/Ecchi).
+const SM_TAGS_ADULTOS = ["Ahegao", "Anal", "Bañador", "Bondage",
+  "Control mental", "Creampie", "DILF", "Doble penetración", "Embarazada",
+  "Enfermera", "Femdom", "Footjob", "Futanari", "Gafas", "Grupal", "Gyaru",
+  "Harén", "Incesto", "Infidelidad", "Juguetes", "Lactancia", "MILF",
+  "Maid", "Medias", "Mind break", "Musculosa", "Netorare", "Netorase",
+  "Non-con", "Oral", "Paizuri", "Pechos enormes", "Pechos grandes",
+  "Piel morena", "Preñez", "Primera vez", "Profesora", "Tomboy",
+  "Trasero grande", "Uniforme escolar", "Yaoi", "Yuri"];
+
+function smGenerosAdultos() {
+  const base = [["", "Todos los géneros"]];
+  for (let i = 0; i < SM_TAGS_ADULTOS.length; i++) {
+    const v = SM_TAGS_ADULTOS[i];
+    base.push([v, v]);
   }
   return base;
 }
@@ -7312,10 +7340,12 @@ function catalogTree(c) {
   } else if (f.id === "mangaball") {
     drops = [catDrop("Orden", "catOrder", ORDEN_MB, c.order, "catOrder")];
   } else if (f.id === "shademanga") {
-    // v0.4.96 — Género (los 158 tags oficiales, bajados una vez) +
-    // Orden (Recientes por defecto: el único con páginas).
+    // v0.4.96/0.4.98 — Género según el orden: en los órdenes +18 el
+    // desplegable lista los géneros ADULTOS de la casa (generos=);
+    // en los generales, los 158 tags oficiales bajados una vez.
+    const esAdulto = c.order === "adultos" || c.order === "adultosaz";
     drops = [
-      catDrop("Género", "catGenre", smGeneros(), c.genre, "catGenre"),
+      catDrop("Género", "catGenre", esAdulto ? smGenerosAdultos() : smGeneros(), c.genre, "catGenre"),
       catDrop("Orden", "catOrder", ORDEN_SM, c.order, "catOrder"),
     ];
   } else if (f.id === "manhwaweb") {
