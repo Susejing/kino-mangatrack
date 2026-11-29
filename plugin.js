@@ -1096,7 +1096,7 @@
 // Las dos son aditivas: un Kino más antiguo lo ignora y sigue con la
 // tira vertical de siempre, sin queja ni rechazo.
 
-const VERSION = "0.4.103";
+const VERSION = "0.4.104";
 const BASE = "https://www.leercapitulo.co";   // base de los helpers de LeerCapitulo
 // Capítulos que se muestran a la vez en el detalle de una serie (una
 // "ventana"): el estado de una pantalla de Kino admite 64 KB y una
@@ -7332,7 +7332,9 @@ function searchTree(state) {
 // cuando la persona toca el botón «Vaciar caché de imágenes» en la
 // pestaña del plugin (Ajustes ▸ Plugins ▸ MangaTrack). Mensaje de
 // hasta 300 caracteres; los datos personales jamás se tocan.
-async function action(key) {
+// v0.4.104 — EXPORTADA: la guía exige el export action cuando el
+// manifiesto declara un setting type "action".
+export async function action(key) {
   if (key === "vaciarCache") {
     const n = purgaCaches("ajustes");
     return { message: n > 0
@@ -11407,4 +11409,3 @@ async function cargarSerie(url, conRuta) {
 
 
 
-module.exports = { screen, screenEvent, homeTree, posterCard, paraCard, contado, chipsGenero, listaGenerosDe, textoTitulo, cargarCatalogo, catalogTree, FUENTES, fuenteActiva, fuentePorId, fuenteDeUrl, cargarSerie, job, vigiaUnUrl, vigiaId, favs, mwSerie, msActualizadosHome, sigoItemsDe, sigoPoolDe, sigoMezcla, railOf, gridOf, VERSION, avisarAnitrack, mdMeta, mbGet, mbCards, mbRuta, mbBuscar, mbCatalog, mbCaps, mbSerie, mbImages, mbCover, muroHeadersMB, imgHeadersDeUrl, smGet, smCards, smBuscar, smBuscarAdultos, smCatalog, smSerie, smImages, smGeneros, smGenerosAdultos, smToken, smCardsAdultos, smB64url, SM_BASE, ORDEN_SM, SM_TAGS_ADULTOS, mwBuscarAdultos, mdBuscarAdultos, action, purgaCaches, purgaPresupuesto, setJson, regCache };
