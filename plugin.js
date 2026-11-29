@@ -1096,7 +1096,7 @@
 // Las dos son aditivas: un Kino más antiguo lo ignora y sigue con la
 // tira vertical de siempre, sin queja ni rechazo.
 
-const VERSION = "0.4.99";
+const VERSION = "0.4.100";
 const BASE = "https://www.leercapitulo.co";   // base de los helpers de LeerCapitulo
 // Capítulos que se muestran a la vez en el detalle de una serie (una
 // "ventana"): el estado de una pantalla de Kino admite 64 KB y una
@@ -1727,6 +1727,31 @@ async function mwBuscar(q) {
   const j = await mwGet("/manhwa/library?buscar=" + encodeURIComponent(qq) +
     "&estado=&tipo=&erotico=no&demografia=&order_item=alfabetico&order_dir=desc&page=0&generes=");
   return mwCards(j, 30);
+}
+
+// v0.4.100 — búsqueda SOLO +18 de ManhwaWeb: la misma biblioteca con
+// erotico=si y buscar= (el teléfono la lee desde la 0.4.60: es el riel
+// +18). mwCards SALTA las +18 (las manda a su lista aparte), así que
+// las tarjetas se mapean a mano, igual que hace el riel.
+async function mwBuscarAdultos(q) {
+  const qq = String(q || "").trim();
+  if (qq.length < 3) return [];
+  const j = await mwGet("/manhwa/library?buscar=" + encodeURIComponent(qq) +
+    "&estado=&tipo=&erotico=si&demografia=&order_item=alfabetico&order_dir=desc&page=0&generes=");
+  const arr = (j && j.data) || [];
+  const out = [];
+  const seen = {};
+  for (let i = 0; i < arr.length && out.length < 30; i++) {
+    const m = arr[i] || {};
+    const id = String(m.real_id || m._id || "");
+    const t = clean(String(m.name_esp || m.the_real_name || ""));
+    if (!id || !t || seen[id]) continue;
+    seen[id] = 1;
+    out.push({ url: "/mw/manhwa/" + id + "/", title: t,
+      poster: String(m._imagen || ""), label: "+18" });
+  }
+  log("MW tarjetas +18: " + out.length);
+  return out;
 }
 
 // Catálogo con paginación de verdad (page= en la API) y filtros de
@@ -4306,6 +4331,17 @@ function mdQuery(extra, offset, limit) {
 
 async function mdSearch(q) {
   const j = await mdJson(mdQuery("title=" + encodeURIComponent(q) + "&order[relevance]=desc", 0, 30));
+  return mdCards(j, 30);
+}
+
+// v0.4.100 — búsqueda SOLO +18 de MangaDex: la API filtra de verdad por
+// contentRating (erotica + pornographic, SIN safe). A diferencia de
+// ManhwaWeb aquí mdCards sirve tal cual.
+async function mdBuscarAdultos(q) {
+  const j = await mdJson("/manga?includes[]=cover_art" +
+    "&contentRating[]=erotica&contentRating[]=pornographic" +
+    "&availableTranslatedLanguage[]=es&limit=30&order[relevance]=desc" +
+    "&title=" + encodeURIComponent(q));
   return mdCards(j, 30);
 }
 
@@ -7175,17 +7211,26 @@ function searchTree(state) {
   const results = Array.isArray(state.results) ? state.results : null;
   // v0.4.99 — ShadeManga: desplegable de sección en su buscador
   // (Todo el sitio / Solo +18, el catálogo adultos con su q= propio).
+  // v0.4.100 — generalizado: MangaDex y ManhwaWeb sí tienen búsqueda
+  // +18 real; MangaBall no distingue +18 en su respuesta (flag adulto
+  // ausente por ítem), así que su opción mezcla todo el sitio.
   const sec = state.resultsSec === "adultos" ? "adultos" : "";
-  const esSm = fuenteActiva().id === "shademanga";
+  const fid = fuenteActiva().id;
+  const secSolo = fid === "shademanga" || fid === "manhwaweb" || fid === "mangadex";
+  const secMezcla = fid === "mangaball";
   const hijosBusca = [{
     type: "TextField", key: "q", kind: "search", value: q,
     labelText: "Título", labelTextEn: "Title",
     hintText: "P. ej. one piece", hintEn: "e.g. one piece",
     required: true }];
-  if (esSm) hijosBusca.push({
+  if (secSolo) hijosBusca.push({
     type: "DropdownButton", key: "sec", value: sec,
     labelText: "Sección", labelTextEn: "Section",
     options: [{ value: "", label: "Todo el sitio" }, { value: "adultos", label: "Solo +18" }] });
+  else if (secMezcla) hijosBusca.push({
+    type: "DropdownButton", key: "sec", value: sec,
+    labelText: "Sección", labelTextEn: "Section",
+    options: [{ value: "", label: "Sin +18" }, { value: "adultos", label: "Con +18 (mezclado)" }] });
   hijosBusca.push({ type: "ElevatedButton", icon: "search",
     labelText: "Buscar", labelTextEn: "Search", submit: true });
   return {
@@ -8557,11 +8602,14 @@ export async function screenEvent(ev) {
       // arreglado de paso: la pantalla de búsqueda tenía su propia
       // cadena de fuentes y ShadeManga NO estaba (caía al scraping de
       // /manga/?q=, que su muro niega): buscar no devolvía nada.
+      // v0.4.100 — el desplegable se generaliza: MangaDex y ManhwaWeb
+      // buscan de verdad SOLO dentro del +18; MangaBall no expone flag
+      // adulto por ítem, así que su «+18» mezcla todo el sitio.
       const sec = String((ev.value && ev.value.sec) || "");
       const f = fuenteActiva();
       let results = [];
       if (f.id === "mangadex") {
-        results = await mdSearch(q);
+        results = sec === "adultos" ? await mdBuscarAdultos(q) : await mdSearch(q);
       } else if (f.id === "inmanga") {
         results = await imBuscar(q);
       } else if (f.id === "mangaoni") {
@@ -8570,8 +8618,12 @@ export async function screenEvent(ev) {
         results = await msBuscar(q);
         // v0.4.30 — sus portadas al almacén, igual que las de MW.
         try { await msPrecarga(results, 8); } catch (e) { log("MS portadas búsqueda: " + ((e && e.message) || e)); }
+      } else if (f.id === "mangaball") {
+        // BUG de la 0.4.92 arreglado de paso: MangaBall tampoco tenía
+        // rama aquí (caía al scraping de /manga/?q= tras su muro).
+        results = await mbBuscar(q, sec === "adultos");
       } else if (f.id === "manhwaweb") {
-        results = await mwBuscar(q);
+        results = sec === "adultos" ? await mwBuscarAdultos(q) : await mwBuscar(q);
         // v0.4.29 — sus portadas al almacén; el dibujado las toma de
         // ahí (el estado viaja con URLs cortas: 64 KB de tope).
         try { await mwPrecarga(results, 8); } catch (e) { log("MW portadas búsqueda: " + ((e && e.message) || e)); }
@@ -11264,3 +11316,4 @@ async function cargarSerie(url, conRuta) {
 
 
 
+module.exports = { screen, screenEvent, homeTree, posterCard, paraCard, contado, chipsGenero, listaGenerosDe, textoTitulo, cargarCatalogo, catalogTree, FUENTES, fuenteActiva, fuentePorId, fuenteDeUrl, cargarSerie, job, vigiaUnUrl, vigiaId, favs, mwSerie, msActualizadosHome, sigoItemsDe, sigoPoolDe, sigoMezcla, railOf, gridOf, VERSION, avisarAnitrack, mdMeta, mbGet, mbCards, mbRuta, mbBuscar, mbCatalog, mbCaps, mbSerie, mbImages, mbCover, muroHeadersMB, imgHeadersDeUrl, smGet, smCards, smBuscar, smBuscarAdultos, smCatalog, smSerie, smImages, smGeneros, smGenerosAdultos, smToken, smCardsAdultos, smB64url, SM_BASE, ORDEN_SM, SM_TAGS_ADULTOS, mwBuscarAdultos, mdBuscarAdultos };
