@@ -1096,7 +1096,7 @@
 // Las dos son aditivas: un Kino más antiguo lo ignora y sigue con la
 // tira vertical de siempre, sin queja ni rechazo.
 
-const VERSION = "0.4.104";
+const VERSION = "0.4.105";
 const BASE = "https://www.leercapitulo.co";   // base de los helpers de LeerCapitulo
 // Capítulos que se muestran a la vez en el detalle de una serie (una
 // "ventana"): el estado de una pantalla de Kino admite 64 KB y una
@@ -1131,6 +1131,50 @@ const FUENTES = [
   // anti-bot, PERO su API responde abierta: ni muro ni ventanita.
   { id: "shademanga", nombre: "ShadeManga", base: "https://shademanga.com" },
 ];
+
+// v0.4.105 — LA SECCIÓN 18+ (petición del 29 nov, con la captura de la
+// portada): un segundo selector «18+» en la barra, hermano del selector
+// de fuentes, con SUS fuentes adultas: Hitomi, TMOHentai, NHentai y
+// ExHentai. Elegir una viste el Inicio con SOLO esa fuente (mismo
+// modelo que el selector normal: la fuente normal queda intacta) y
+// volver es tocar el selector normal y elegir cualquiera. Cada una
+// viaja con su prefijo de URL exclusivo (/hn/, /th/, /nn/, /ex/), así
+// favoritos, historial y colecciones saben a quién pedirle, igual que
+// con /oni/, /ms/, /mw/, /mb/ y /sm/. El vigía y AniTrack pasan de
+// largo en estas fuentes (el hentai no se marca en AniList).
+const FUENTES18 = [
+  { id: "hitomi", nombre: "Hitomi", base: "https://hitomi.la" },
+  { id: "tmohentai", nombre: "TMOHentai", base: "https://tmohentai.com" },
+  { id: "nhentaito", nombre: "NHentai", base: "https://nhentai.to" },
+  { id: "exhentai", nombre: "ExHentai", base: "https://exhentai.org" },
+];
+
+function fuente18PorId(id) {
+  for (let i = 0; i < FUENTES18.length; i++) if (FUENTES18[i].id === id) return FUENTES18[i];
+  return FUENTES18[0];
+}
+
+// El interruptor de la vista 18+ (el selector «18+» de la barra): 1 si
+// el Inicio (y el buscador) están viendo la fuente 18+ elegida.
+function modo18On() {
+  const m = getJson("modo18", 0);
+  return m === 1 || m === "1";
+}
+
+function fuente18Activa() {
+  const id = String(getJson("fuente18", "") || "");
+  return fuente18PorId(id);
+}
+
+// La fuente que la portada muestra AHORA: la 18+ si el selector «18+»
+// está activo, la normal si no. La usan el Inicio y el buscador.
+function fuenteVista() {
+  if (modo18On()) {
+    const f18 = fuente18Activa();
+    return Object.assign({}, f18, { es18: true });
+  }
+  return fuenteActiva();
+}
 
 function fuentePorId(id) {
   for (let i = 0; i < FUENTES.length; i++) if (FUENTES[i].id === id) return FUENTES[i];
@@ -1179,6 +1223,13 @@ function fuenteDeUrl(url) {
   // exclusivo, sin choque con /ms/ de Mangas.in.
   if (/^[/]sm[/]t[/][^/]+$/.test(u)) return fuentePorId("shademanga");
   if (/^[/]sm[/]x[/][^/]+$/.test(u)) return fuentePorId("shademanga");
+  // v0.4.105 — las 18+: Hitomi /hn/g/<gid>, TMOHentai /th/<ruta>,
+  // NHentai /nn/g/<gid>/<token>/ y ExHentai /ex/g/<gid>/<token>/
+  // (prefijos exclusivos, sin choque con las fuentes normales).
+  if (/^[/]hn[/]g[/][^/]+/.test(u)) return Object.assign({}, fuente18PorId("hitomi"), { es18: true });
+  if (/^[/]th[/]/.test(u)) return Object.assign({}, fuente18PorId("tmohentai"), { es18: true });
+  if (/^[/]nn[/]g[/][^/]+/.test(u)) return Object.assign({}, fuente18PorId("nhentaito"), { es18: true });
+  if (/^[/]ex[/]g[/][^/]+[/][^/]+/.test(u)) return Object.assign({}, fuente18PorId("exhentai"), { es18: true });
   return null;
 }
 
@@ -2497,6 +2548,829 @@ async function smImages(url) {
   return out;
 }
 
+// ================================================ fuentes 18+ (v0.4.105)
+// Cuatro casas adultas, cada una con su receta capturada de su
+// extensión de referencia (keiyoushi para TMOHentai y NHentai;
+// venera-configs para Hitomi; el parser de JSEhViewer para ExHentai).
+// Todas viajan por getJson/setJson/setJsonCache, log() para las
+// huellas y el mismo modelo de siempre: serie = ficha + capítulos,
+// capítulo = lista de páginas. Un aviso honesto donde la casa niega.
+
+// ------------------------------------------------------ TMOHentai (th)
+// Receta de keiyoushi (TMOHentaiUnoriginal.kt): WordPress con tarjetas
+// a.manga-card, fichas md-* y lector .reader-img-wrap. La casa pide
+// 1 petición por segundo: cada pedido espera su turno con el reloj.
+const TH_BASE = "https://tmohentai.com";
+let thUltimoPedido = 0;
+
+function thAbs(u) {
+  const s = String(u || "");
+  if (!s) return "";
+  if (s.indexOf("//") === 0) return "https:" + s;
+  if (s.indexOf("http") === 0) return s;
+  return TH_BASE + (s.charAt(0) === "/" ? "" : "/") + s;
+}
+
+async function thGet(ruta) {
+  const espera = 1100 - (Date.now() - thUltimoPedido);
+  if (espera > 0) await kino.sleep(espera);
+  thUltimoPedido = Date.now();
+  const r = await kino.fetch(TH_BASE + ruta, {
+    headers: {
+      Accept: "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
+      "Accept-Language": "es-419,es;q=0.9",
+      "User-Agent": UA_MOVIL,
+      Referer: TH_BASE + "/",
+    },
+    timeoutMs: 8000,
+  });
+  if (!r.ok) throw kino.error("network", "HTTP " + r.status, {
+    userMessage: "No se pudo conectar con TMOHentai (HTTP " + r.status + "). Inténtalo de nuevo.",
+  });
+  return await r.text();
+}
+
+// Tarjetas de la biblioteca: a.manga-card[href*=/library/] con su
+// h3.manga-card__title y su portada (data-src/data-lazy-src/src).
+function thCards(html, max) {
+  const out = [];
+  const seen = {};
+  const re = /<a[^>]*href="([^"]*\/library\/[^"]*)"[^>]*>([\s\S]{20,3000}?)<\/a>/gi;
+  let m;
+  while ((m = re.exec(html)) !== null && out.length < max) {
+    const b = m[2];
+    const ruta = String(m[1]).replace(/^https?:\/\/[^/]+/i, "").replace(/[?#].*$/, "");
+    const t = (b.match(/<h3[^>]*class="[^"]*manga-card__title[^"]*"[^>]*>([\s\S]*?)<\/h3>/i)
+      || b.match(/<img[^>]*\btitle="([^"]+)"/i) || ["", ""])[1] || "";
+    const tit = clean(String(t).replace(/<[^>]*>/g, " "));
+    const img = (b.match(/<img[^>]*(?:data-src|data-lazy-src|src)="([^"]+)"/i) || ["", ""])[1] || "";
+    if (!tit || !ruta || seen[ruta]) continue;
+    seen[ruta] = 1;
+    out.push({ url: "/th" + ruta, title: tit, poster: thAbs(img), label: "+18" });
+  }
+  log("TH tarjetas: " + out.length);
+  return out;
+}
+
+// Biblioteca paginada: populares por likes_count, recientes por creation.
+async function thHome(page, orden) {
+  return thCards(await thGet("/biblioteca?page=" + Math.max(1, page)
+    + "&order_item=" + (orden || "likes_count") + "&order_dir=desc"), 20);
+}
+
+async function thBuscar(q) {
+  const qq = String(q || "").trim();
+  if (!qq) return [];
+  return thCards(await thGet("/biblioteca?title=" + encodeURIComponent(qq)
+    + "&order_item=likes_count&order_dir=desc"), 30);
+}
+
+// La ficha: h1#md-title, img#md-cover, sinopsis, tags label-info,
+// autor md-badge--author y estado md-cover-card__status. Capítulos:
+// a.md-preview-read-btn[href*=/view_uploads/] (si hay uno solo es el
+// «Capítulo único» de la casa).
+async function thSerie(url) {
+  const html = await thGet(String(url).replace(/^\/th/, ""));
+  const titulo = clean(((((html.match(/<h1[^>]*id="md-title"[^>]*>([\s\S]*?)<\/h1>/i)
+    || html.match(/<h1[^>]*>([\s\S]*?)<\/h1>/i)) || ["", ""])[1]) || "").replace(/<[^>]*>/g, " "));
+  const tagImg = (html.match(/<img[^>]*id="md-cover"[^>]*>/i) || [""])[0];
+  const cov = thAbs((tagImg.match(/\b(?:data-src|data-lazy-src|src)="([^"]+)"/i) || ["", ""])[1] || "");
+  const sin = clean((((html.match(/<div[^>]*class="[^"]*md-info-row--synopsis[^"]*"[^>]*>([\s\S]*?)<\/div>/i)
+    || ["", ""])[1]) || "").replace(/<[^>]*>/g, " "));
+  const generos = [];
+  const reTags = /<span[^>]*class="[^"]*label-info[^"]*"[^>]*>([\s\S]*?)<\/span>/gi;
+  let mt;
+  while ((mt = reTags.exec(html)) && generos.length < 12) {
+    const g = clean(mt[1].replace(/<[^>]*>/g, " "));
+    if (g) generos.push(g);
+  }
+  const autor = clean((((html.match(/class="[^"]*md-badge--author[^"]*"[^>]*>([\s\S]{0,200}?)<\//i)
+    || ["", ""])[1]) || "").replace(/<[^>]*>/g, " "));
+  const estado = clean((((html.match(/class="[^"]*md-cover-card__status[^"]*"[^>]*>([\s\S]{0,80}?)<\//i)
+    || ["", ""])[1]) || "").replace(/<[^>]*>/g, " ")).toLowerCase();
+  const caps = [];
+  const vistos = {};
+  const reCaps = /<a[^>]*href="([^"]*\/view_uploads\/[^"]*)"[^>]*>([\s\S]{0,200}?)<\/a>/gi;
+  let mc;
+  while ((mc = reCaps.exec(html)) && caps.length < MAX_CAPS) {
+    const rutaC = String(mc[1]).replace(/^https?:\/\/[^/]+/i, "").replace(/[?#].*$/, "");
+    if (vistos[rutaC]) continue;
+    vistos[rutaC] = 1;
+    const txt = clean(mc[2].replace(/<[^>]*>/g, " "));
+    const mn = txt.match(/[\d.]+/);
+    const num = mn ? mn[0] : String(caps.length + 1);
+    caps.push({ num: num, title: txt || ("Capítulo " + num), url: "/th" + rutaC });
+  }
+  caps.sort((a, b) => (parseFloat(a.num) || 0) - (parseFloat(b.num) || 0));
+  const meta = { title: titulo, poster: cov, overview: sin.slice(0, 600) };
+  if (autor) meta.autor = autor;
+  if (generos.length) meta.generos = generosLimpia(generos);
+  if (estado) meta.estado = /complet/i.test(estado) ? "Completo" : "En curso";
+  log("TH ficha: «" + titulo + "» con " + caps.length + " capítulos");
+  if (!caps.length) {
+    return { meta: meta, chapters: [], aviso: "TMOHentai no trajo capítulos de esta serie: puede que la hayan retirado." };
+  }
+  return { meta: meta, chapters: caps.slice(0, TOPE_CAPS_SERIE) };
+}
+
+// Lector: #reader-wrap .reader-img-wrap img con data-src / data-original / src.
+async function thImages(url) {
+  const html = await thGet(String(url).replace(/^\/th/, ""));
+  const out = [];
+  const seen = {};
+  const re = /<div[^>]*class="[^"]*reader-img-wrap[^"]*"[^>]*>([\s\S]{0,2000}?)<\/div>/gi;
+  let m;
+  while ((m = re.exec(html))) {
+    const img = (m[1].match(/<img[^>]*>/i) || [""])[0];
+    const u = (img.match(/\b(?:data-src|data-original|src)="([^"]+)"/i) || ["", ""])[1] || "";
+    const uu = thAbs(u);
+    if (!uu || uu.indexOf("data:") === 0 || seen[uu]) continue;
+    seen[uu] = 1;
+    out.push(uu);
+  }
+  log("TH lector: " + out.length + " páginas");
+  return out;
+}
+
+// ------------------------------------------------------ NHentai (nn)
+// Receta de keiyoushi (NHentaiTo.kt + multisrc GalleryAdults): listas
+// /search?q=…&sort=…, fichas #bigcontainer/#info, miniaturas en
+// #thumbnail-container .thumb-container y la imagen completa sin la
+// «t» final del nombre del archivo (thumbnailToFull de la extensión).
+const NN_BASE = "https://nhentai.to";
+
+function nnAbs(u) {
+  const s = String(u || "");
+  if (!s) return "";
+  if (s.indexOf("//") === 0) return "https:" + s;
+  if (s.indexOf("http") === 0) return s;
+  return NN_BASE + s;
+}
+
+async function nnGet(ruta) {
+  const r = await kino.fetch(NN_BASE + ruta, {
+    headers: {
+      Accept: "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
+      "User-Agent": UA_ESCRITORIO,
+      Referer: NN_BASE + "/",
+    },
+    timeoutMs: 8000,
+  });
+  if (!r.ok) throw kino.error("network", "HTTP " + r.status, {
+    userMessage: "No se pudo conectar con NHentai (HTTP " + r.status + "). Inténtalo de nuevo.",
+  });
+  return await r.text();
+}
+
+function nnCards(html, max) {
+  const out = [];
+  const seen = {};
+  const re = /<a[^>]*href="([^"]*\/g\/\d+\/[^"]*)"[^>]*>([\s\S]{20,3000}?)<\/a>/gi;
+  let m;
+  while ((m = re.exec(html)) !== null && out.length < max) {
+    const b = m[2];
+    const ruta = String(m[1]).replace(/^https?:\/\/[^/]+/i, "").replace(/[?#].*$/, "");
+    if (!/^\/g\/\d+\/[0-9a-z]+\/?$/i.test(ruta)) continue;   // fuera enlaces patrocinados
+    const t = (b.match(/class="[^"]*caption[^"]*"[^>]*>([\s\S]*?)<\/div>/i)
+      || b.match(/<img[^>]*\balt="([^"]+)"/i) || ["", ""])[1] || "";
+    const tit = clean(String(t).replace(/<[^>]*>/g, " "));
+    const img = (b.match(/<img[^>]*(?:data-src|src)="([^"]+)"/i) || ["", ""])[1] || "";
+    if (!tit || seen[ruta]) continue;
+    seen[ruta] = 1;
+    out.push({ url: "/nn" + ruta, title: tit, poster: nnAbs(img), label: "+18" });
+  }
+  log("NN tarjetas: " + out.length);
+  return out;
+}
+
+async function nnLista(sort, page) {
+  return nnCards(await nnGet("/search?q=*&sort=" + sort + "&page=" + Math.max(1, page)), 20);
+}
+
+async function nnBuscar(q) {
+  const qq = String(q || "").trim();
+  if (!qq) return [];
+  return nnCards(await nnGet("/search?q=" + encodeURIComponent(qq) + "&page=1"), 30);
+}
+
+// La ficha: #info con su h1, #cover img, etiquetas a.tag .name y el
+// «N Pages» del bloque de etiquetas. Galería = serie con UN capítulo.
+async function nnSerie(url) {
+  const ruta = String(url).replace(/^\/nn/, "").replace(/\/$/, "");
+  const html = await nnGet(ruta + "/");
+  const titulo = clean(((((html.match(/<h1[^>]*>([\s\S]*?)<\/h1>/i)
+    || html.match(/property="og:title"[^>]*content="([^"]+)"/i)) || ["", ""])[1]) || "").replace(/<[^>]*>/g, " "));
+  const tagImg = (html.match(/<div[^>]*id="cover"[^>]*>([\s\S]{0,800}?)<\/div>/i) || ["", ""])[1] || "";
+  const cov = nnAbs((tagImg.match(/<img[^>]*(?:data-src|src)="([^"]+)"/i) || ["", ""])[1] || "");
+  const generos = [];
+  const reTags = /<a[^>]*class="[^"]*tag[^"]*"[^>]*>\s*(?:<span[^>]*class="[^"]*before[^"]*"[^>]*>[^<]*<\/span>)?\s*<span[^>]*class="[^"]*name[^"]*"[^>]*>([^<]+)<\/span>/gi;
+  let mt;
+  while ((mt = reTags.exec(html)) && generos.length < 12) {
+    const g = clean(mt[1]);
+    if (g && !/^\d+(,\d+)*\s*pages$/i.test(g)) generos.push(g);
+  }
+  const mp = html.match(/([\d,]+)\s*Pages/i);
+  const nPags = mp ? parseInt(mp[1].replace(/,/g, ""), 10) || 1 : 1;
+  const meta = { title: titulo, poster: cov, overview: "" };
+  if (generos.length) meta.generos = generosLimpia(generos);
+  const caps = [{ num: "1", title: "Leer", url: "/nn" + ruta }];
+  log("NN ficha: «" + titulo + "» (" + nPags + " páginas)");
+  return { meta: meta, chapters: caps };
+}
+
+// Lector: las miniaturas del pie de la ficha (#thumbnail-container
+// .thumb-container) con la «t» final quitada → la imagen completa.
+async function nnImages(url) {
+  const ruta = String(url).replace(/^\/nn/, "").replace(/\/$/, "");
+  const html = await nnGet(ruta + "/");
+  const out = [];
+  const seen = {};
+  const re = /<div[^>]*class="[^"]*thumb-container[^"]*"[^>]*>([\s\S]{0,1200}?)<\/div>/gi;
+  let m;
+  while ((m = re.exec(html))) {
+    const img = (m[1].match(/<img[^>]*>/i) || [""])[0];
+    const u = (img.match(/\b(?:data-src|src)="([^"]+)"/i) || ["", ""])[1] || "";
+    if (!u) continue;
+    const full = u.replace(/(\d)t\.(jpe?g|png|gif|webp)/i, "$1.$2");
+    const uu = nnAbs(full);
+    if (!uu || uu.indexOf("data:") === 0 || seen[uu]) continue;
+    seen[uu] = 1;
+    out.push(uu);
+  }
+  log("NN lector: " + out.length + " páginas");
+  return out;
+}
+
+// ------------------------------------------------------- Hitomi (hn)
+// Receta de venera-configs (hitomi.js v1.1.2): la API pública de
+// ltn.gold-usergeneratedcontent.net. Listas = archivos nozomi (enteros
+// de 32 bits, una petición con Range por página); ficha =
+// galleries/<gid>.js (JSON tras «var galleryinfo = »); páginas =
+// avif/webp con el mapa de subdominios gg.js; búsqueda plana = el
+// índice B-tree de galleriesindex (sha256 del término, 4 bytes).
+const HN_DOM = "gold-usergeneratedcontent.net";
+const HN_API = "https://ltn." + HN_DOM;
+const HN_REF = "https://hitomi.la/";
+
+function hnThumb(hash) {
+  const h = String(hash || "");
+  if (!/^[0-9a-f]{64}$/i.test(h)) return "";
+  return "https://atn." + HN_DOM + "/avifbigtn/" + h.slice(-1) + "/" + h.slice(-3, -1) + "/" + h + ".avif";
+}
+
+// Decodificador base64 propio (sin atob, que no está garantizado).
+function b64Bytes(s) {
+  const A = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+  const out = [];
+  let val = 0;
+  let bits = 0;
+  for (let i = 0; i < s.length; i++) {
+    const c = A.indexOf(s.charAt(i));
+    if (c < 0) continue;
+    val = (val << 6) | c;
+    bits += 6;
+    if (bits >= 8) { bits -= 8; out.push((val >> bits) & 255); }
+  }
+  return new Uint8Array(out);
+}
+
+// sha256 compacto (FIPS 180-4): Hitomi solo pide los primeros 4 bytes.
+function sha256H(bytes) {
+  const K = [
+    0x428a2f98, 0x71374491, 0xb5c0fbcf, 0xe9b5dba5, 0x3956c25b, 0x59f111f1, 0x923f82a4, 0xab1c5ed5,
+    0xd807aa98, 0x12835b01, 0x243185be, 0x550c7dc3, 0x72be5d74, 0x80deb1fe, 0x9bdc06a7, 0xc19bf174,
+    0xe49b69c1, 0xefbe4786, 0x0fc19dc6, 0x240ca1cc, 0x2de92c6f, 0x4a7484aa, 0x5cb0a9dc, 0x76f988da,
+    0x983e5152, 0xa831c66d, 0xb00327c8, 0xbf597fc7, 0xc6e00bf3, 0xd5a79147, 0x06ca6351, 0x14292967,
+    0x27b70a85, 0x2e1b2138, 0x4d2c6dfc, 0x53380d13, 0x650a7354, 0x766a0abb, 0x81c2c92e, 0x92722c85,
+    0xa2bfe8a1, 0xa81a664b, 0xc24b8b70, 0xc76c51a3, 0xd192e819, 0xd6990624, 0xf40e3585, 0x106aa070,
+    0x19a4c116, 0x1e376c08, 0x2748774c, 0x34b0bcb5, 0x391c0cb3, 0x4ed8aa4a, 0x5b9cca4f, 0x682e6ff3,
+    0x748f82ee, 0x78a5636f, 0x84c87814, 0x8cc70208, 0x90befffa, 0xa4506ceb, 0xbef9a3f7, 0xc67178f2,
+  ];
+  const H = [0x6a09e667, 0xbb67ae85, 0x3c6ef372, 0xa54ff53a, 0x510e527f, 0x9b05688c, 0x1f83d9ab, 0x5be0cd19];
+  const l = bytes.length;
+  const bloques = ((l + 8) >> 6) + 1;
+  const words = new Uint32Array(bloques * 16);
+  for (let i = 0; i < l; i++) words[i >> 2] |= bytes[i] << ((3 - (i & 3)) * 8);
+  words[l >> 2] |= 0x80 << ((3 - (l & 3)) * 8);
+  words[bloques * 16 - 1] = l * 8;
+  const w = new Uint32Array(64);
+  const rr = (x, n) => (x >>> n) | (x << (32 - n));
+  for (let b = 0; b < bloques; b++) {
+    for (let i = 0; i < 16; i++) w[i] = words[b * 16 + i];
+    for (let i = 16; i < 64; i++) {
+      const s0 = rr(w[i - 15], 7) ^ rr(w[i - 15], 18) ^ (w[i - 15] >>> 3);
+      const s1 = rr(w[i - 2], 17) ^ rr(w[i - 2], 19) ^ (w[i - 2] >>> 10);
+      w[i] = (w[i - 16] + s0 + w[i - 7] + s1) >>> 0;
+    }
+    let a = H[0], b2 = H[1], c = H[2], d = H[3], e = H[4], f = H[5], g = H[6], h = H[7];
+    for (let i = 0; i < 64; i++) {
+      const S1 = rr(e, 6) ^ rr(e, 11) ^ rr(e, 25);
+      const ch = (e & f) ^ (~e & g);
+      const t1 = (h + S1 + ch + K[i] + w[i]) >>> 0;
+      const S0 = rr(a, 2) ^ rr(a, 13) ^ rr(a, 22);
+      const mj = (a & b2) ^ (a & c) ^ (b2 & c);
+      const t2 = (S0 + mj) >>> 0;
+      h = g; g = f; f = e; e = (d + t1) >>> 0;
+      d = c; c = b2; b2 = a; a = (t1 + t2) >>> 0;
+    }
+    H[0] = (H[0] + a) >>> 0; H[1] = (H[1] + b2) >>> 0; H[2] = (H[2] + c) >>> 0; H[3] = (H[3] + d) >>> 0;
+    H[4] = (H[4] + e) >>> 0; H[5] = (H[5] + f) >>> 0; H[6] = (H[6] + g) >>> 0; H[7] = (H[7] + h) >>> 0;
+  }
+  return H;
+}
+
+// La llave de búsqueda de Hitomi: los 4 PRIMEROS bytes del sha256.
+function hnHashTermino(term) {
+  const t = String(term || "");
+  const bytes = new Uint8Array(t.length);
+  for (let i = 0; i < t.length; i++) bytes[i] = t.charCodeAt(i) & 255;
+  const H = sha256H(bytes);
+  return [((H[0] >>> 24) & 255), ((H[0] >>> 16) & 255), ((H[0] >>> 8) & 255), (H[0] & 255)];
+}
+
+// Un rango de bytes de la API (los nozomi y el índice se leen por
+// trozos con Range; la respuesta viaja como bytes en base64).
+async function hnRango(url, desde, hasta) {
+  const r = await kino.fetch(url, {
+    headers: { Referer: HN_REF, Range: "bytes=" + desde + "-" + hasta },
+    timeoutMs: 9000,
+  });
+  if (!r.ok && r.status !== 206) throw kino.error("network", "HTTP " + r.status, {
+    userMessage: "Hitomi no respondió (HTTP " + r.status + "). Inténtalo de nuevo.",
+  });
+  if (!r.headers || !String(r.headers["content-range"] || "")) {
+    throw kino.error("network", "sin content-range", {
+      userMessage: "Hitomi no atendió el rango pedido: su índice no se puede leer por trozos ahora.",
+    });
+  }
+  return b64Bytes(r.base64());
+}
+
+// Un archivo nozomi: enteros de 32 bits BIG-ENDIAN, 25 galerías por
+// página (100 bytes con Range; el total viaja en content-range).
+async function hnNozomi(orden, clave, page) {
+  const url = HN_API + "/" + orden + "/" + clave + "-all.nozomi";
+  const desde = (Math.max(1, page) - 1) * 100;
+  let data = null;
+  try {
+    data = await hnRango(url, desde, desde + 99);
+  } catch (e) {
+    // La variante comprimida (n/) es el plan B de la receta.
+    data = await hnRango(HN_API + "/n/" + orden + "/" + clave + "-all.nozomi", desde, desde + 99);
+  }
+  const ids = [];
+  for (let i = 0; i + 3 < data.length; i += 4) {
+    ids.push((((data[i] << 24) | (data[i + 1] << 16) | (data[i + 2] << 8) | data[i + 3]) >>> 0));
+  }
+  return ids;
+}
+
+// El bloque de UNA galería (galleryblock/<gid>.html): título (h1.lillie
+// a), hash de la portada (img data-src), artistas (.artist-list).
+function hnBloqueDeHtml(html, gidDefault) {
+  const tA = html.match(/<h1[^>]*class="[^"]*lillie[^"]*"[^>]*>\s*<a[^>]*href="([^"]+)"[^>]*>([\s\S]*?)<\/a>/i);
+  if (!tA) return null;
+  const gidM = String(tA[1] || "").match(/-(\d+)\.html/);
+  const gid = gidM ? gidM[1] : String(gidDefault || "");
+  const title = clean(tA[2].replace(/<[^>]*>/g, " "));
+  const img = (html.match(/<img[^>]*data-src="([^"]+)"/i) || ["", ""])[1] || "";
+  const hashM = img.match(/\/([0-9a-f]{64})\./i);
+  const hash = hashM ? hashM[1] : "";
+  const artists = [];
+  const bloqA = (html.match(/<div[^>]*class="[^"]*artist-list[^"]*"[^>]*>([\s\S]*?)<\/div>/i) || ["", ""])[1] || "";
+  const reL = /<a[^>]*>([\s\S]*?)<\/a>/gi;
+  let mm;
+  while ((mm = reL.exec(bloqA)) && artists.length < 4) {
+    const a = clean(mm[1]);
+    if (a) artists.push(a);
+  }
+  if (!gid || !title) return null;
+  return { gid: gid, title: title, hash: hash, artists: artists };
+}
+
+// Las tarjetas de una tanda de gids: galleryblock por galería, en
+// tandas de 6 en paralelo (el mismo patrón de las medidas de imágenes).
+async function hnCardsDeGids(gids, max) {
+  // v0.4.105 — las listas nozomi rellenan con ceros al final: gid 0 no
+  // existe (los gids de Hitomi son 1-based) y no se pide.
+  gids = (gids || []).filter(function (g) { return g; });
+  const out = [];
+  const seen = {};
+  for (let i = 0; i < gids.length && out.length < max; i += 6) {
+    const lote = gids.slice(i, Math.min(gids.length, i + 6, i + (max - out.length)));
+    const rs = await Promise.all(lote.map(async (g) => {
+      try {
+        const r = await kino.fetch(HN_API + "/galleryblock/" + g + ".html",
+          { headers: { Referer: HN_REF }, timeoutMs: 7000 });
+        return r.ok ? hnBloqueDeHtml(await r.text(), String(g)) : null;
+      } catch (e) { return null; }
+    }));
+    for (const b of rs) {
+      if (!b || !b.title || seen[b.gid]) continue;
+      seen[b.gid] = 1;
+      out.push({ url: "/hn/g/" + b.gid, title: b.title, poster: hnThumb(b.hash), label: "+18" });
+    }
+  }
+  log("HN tarjetas: " + out.length);
+  return out;
+}
+
+// La ficha completa (galleries/<gid>.js: JSON tras «var galleryinfo = »
+// exactamente 18 caracteres).
+async function hnDetalle(gid) {
+  const r = await kino.fetch(HN_API + "/galleries/" + gid + ".js",
+    { headers: { Referer: HN_REF }, timeoutMs: 9000 });
+  if (!r.ok) throw kino.error("network", "HTTP " + r.status, {
+    userMessage: "Hitomi no entregó la ficha de esta galería (HTTP " + r.status + ").",
+  });
+  const txt = await r.text();
+  try {
+    return JSON.parse(txt.slice(18).replace(/;\s*$/, ""));
+  } catch (e) {
+    throw kino.error("network", "galleries.js ilegible", {
+      userMessage: "Hitomi devolvió una ficha ilegible: inténtalo de nuevo.",
+    });
+  }
+}
+
+async function hnSerie(url) {
+  const gid = String(url).replace(/^\/hn\/g\//, "").replace(/\//g, "");
+  if (!/^\d+$/.test(gid)) {
+    return { meta: { title: "Galería", poster: "", overview: "" }, chapters: [],
+      aviso: "Esa galería de Hitomi no tiene una dirección válida." };
+  }
+  const d = await hnDetalle(gid);
+  const meta = { title: clean(String(d.title || gid)),
+    poster: hnThumb(d.files && d.files[0] && d.files[0].hash) };
+  if (Array.isArray(d.artists) && d.artists.length) {
+    const aus = d.artists.map((a) => (a && a.artist) || "").filter(Boolean);
+    if (aus.length) meta.autor = aus.slice(0, 3).join(", ");
+  }
+  const gens = [];
+  if (d.type) gens.push(String(d.type));
+  if (d.language && d.language !== "none") gens.push(String(d.language));
+  if (Array.isArray(d.tags)) {
+    for (const t of d.tags) { if (t && t.tag && gens.length < 10) gens.push(t.tag); }
+  }
+  if (gens.length) meta.generos = generosLimpia(gens);
+  const caps = [{ num: "1", title: "Leer", url: "/hn/g/" + gid }];
+  log("HN ficha: «" + meta.title + "» (" + (d.files ? d.files.length : "?") + " páginas)");
+  return { meta: meta, chapters: caps };
+}
+
+// El mapa de subdominios (gg.js): se baja UNA vez por arranque y se
+// evalúa (define gg con b, m y s, la receta exacta de venera).
+let hnGg = null;
+async function hnGgCargar() {
+  if (hnGg) return hnGg;
+  const r = await kino.fetch(HN_API + "/gg.js?_=" + Math.floor(Date.now() / 3600000),
+    { headers: { Referer: HN_REF }, timeoutMs: 8000 });
+  if (!r.ok) throw kino.error("network", "HTTP " + r.status, {
+    userMessage: "Hitomi no entregó su mapa de servidores (HTTP " + r.status + ").",
+  });
+  const txt = await r.text();
+  let gg = null;
+  try { gg = new Function(txt + "; return gg;")(); } catch (e) { gg = null; }
+  if (!gg || gg.b === undefined || !gg.m || !gg.s) {
+    throw kino.error("network", "gg.js ilegible", {
+      userMessage: "Hitomi cambió su mapa de servidores: inténtalo más tarde.",
+    });
+  }
+  hnGg = gg;
+  return gg;
+}
+
+// Las páginas: avif (o webp) del CDN con el subdominio que dicta gg.js
+// (la receta exacta de venera: g = los últimos nibbles del hash).
+async function hnImages(url) {
+  const gid = String(url).replace(/^\/hn\/g\//, "").replace(/\//g, "");
+  const d = await hnDetalle(gid);
+  const gg = await hnGgCargar();
+  const out = [];
+  const files = Array.isArray(d.files) ? d.files : [];
+  for (let i = 0; i < files.length; i++) {
+    const im = files[i];
+    if (!im || !im.hash) continue;
+    const esAvif = im.hasavif === true || String(im.hasavif) === "1";
+    const esWebp = im.haswebp === true || String(im.haswebp) === "1";
+    const ext = esAvif ? "avif" : esWebp ? "webp" : (String(im.name || "").split(".").pop() || "jpg");
+    const dir = ext === "avif" ? "avif" : ext === "webp" ? "webp" : "";
+    const ruta = "/" + (dir ? dir + "/" : "") + gg.b + gg.s(im.hash) + "/" + im.hash + "." + ext;
+    const url0 = "https://a." + HN_DOM + ruta;
+    const mm = /\/[0-9a-f]{61}([0-9a-f]{2})([0-9a-f])/i.exec(url0);
+    let sub = dir === "avif" ? "a" : dir === "webp" ? "w" : "";
+    if (mm) {
+      const g = parseInt(mm[2] + mm[1], 16);
+      if (!isNaN(g)) sub = sub + (1 + gg.m(g));
+    }
+    out.push("https://" + sub + "." + HN_DOM + ruta);
+  }
+  log("HN lector: " + out.length + " páginas");
+  return out;
+}
+
+// El índice B-tree de búsqueda plana (la receta de venera, reducida a
+// términos planos): nodos de 464 bytes, B = 16, datos en galleries.data.
+const HN_NODO_MAX = 464;
+const HN_B = 16;
+
+function hnNodoDecod(data) {
+  const view = new DataView(data.buffer, data.byteOffset, data.byteLength);
+  let pos = 0;
+  const nKeys = view.getInt32(pos, false);
+  pos += 4;
+  const keys = [];
+  for (let i = 0; i < nKeys; i++) {
+    const tam = view.getInt32(pos, false);
+    if (!tam || tam > 32) throw kino.error("network", "nodo roto", {
+      userMessage: "El índice de búsqueda de Hitomi llegó dañado: inténtalo de nuevo." });
+    pos += 4;
+    keys.push(data.slice(pos, pos + tam));
+    pos += tam;
+  }
+  const nDatas = view.getInt32(pos, false);
+  pos += 4;
+  const datas = [];
+  for (let i = 0; i < nDatas; i++) {
+    const izq = view.getUint32(pos, false);
+    const der = view.getUint32(pos + 4, false);
+    pos += 8;
+    const offset = izq + 4294967296 * der;
+    const length = view.getInt32(pos, false);
+    pos += 4;
+    datas.push([offset, length]);
+  }
+  const sub = [];
+  for (let i = 0; i <= HN_B; i++) {
+    const izq = view.getUint32(pos, false);
+    const der = view.getUint32(pos + 4, false);
+    pos += 8;
+    sub.push(izq + 4294967296 * der);
+  }
+  return { keys: keys, datas: datas, sub: sub };
+}
+
+async function hnNodoEn(url, direccion) {
+  const data = await hnRango(url, direccion, direccion + HN_NODO_MAX - 1);
+  return hnNodoDecod(data);
+}
+
+async function hnIdsDeDato(url, dato) {
+  const offset = dato[0];
+  const length = dato[1];
+  if (length > 100000000 || length <= 0) throw kino.error("network", "lote roto", {
+    userMessage: "El índice de búsqueda de Hitomi llegó dañado: inténtalo de nuevo." });
+  const buf = await hnRango(url, offset, offset + length - 1);
+  const view = new DataView(buf.buffer, buf.byteOffset, buf.byteLength);
+  const n = view.getInt32(0, false);
+  if (n > 10000000 || n <= 0) return [];
+  if (buf.byteLength !== n * 4 + 4) return [];
+  const ids = [];
+  for (let i = 0; i < n; i++) {
+    ids.push(view.getInt32(4 + i * 4, false) >>> 0);
+  }
+  return ids;
+}
+
+function hnIguales(a, b) {
+  if (!a || !b || a.length !== b.length) return false;
+  for (let i = 0; i < a.length; i++) if (a[i] !== b[i]) return false;
+  return true;
+}
+
+function hnMenor(a, b) {
+  const top = Math.min(a.length, b.length);
+  for (let i = 0; i < top; i++) {
+    if (a[i] < b[i]) return true;
+    if (a[i] > b[i]) return false;
+  }
+  return a.length < b.length;
+}
+
+async function hnBuscarB(url, key, nodo) {
+  if (!nodo || !nodo.keys.length) return null;
+  let where = nodo.keys.length;
+  let esta = false;
+  for (let i = 0; i < nodo.keys.length; i++) {
+    if (hnIguales(key, nodo.keys[i])) { esta = true; where = i; break; }
+    if (hnMenor(key, nodo.keys[i])) { where = i; break; }
+  }
+  if (esta) return nodo.datas[where];
+  let hoja = true;
+  for (let i = 0; i < nodo.sub.length; i++) if (nodo.sub[i]) { hoja = false; break; }
+  if (hoja) return null;
+  if (!nodo.sub[where]) return null;
+  const sub = await hnNodoEn(url, nodo.sub[where]);
+  return await hnBuscarB(url, key, sub);
+}
+
+async function hnBuscaPlana(term) {
+  let version = getJsonCache("hnIdxVer", "");
+  if (!version) {
+    const r = await kino.fetch(HN_API + "/galleriesindex/version",
+      { headers: { Referer: HN_REF }, timeoutMs: 8000 });
+    if (!r.ok) throw kino.error("network", "HTTP " + r.status, {
+      userMessage: "Hitomi no entregó la versión de su índice de búsqueda." });
+    version = (await r.text()).replace(/[^0-9a-z]/gi, "");
+    if (version) setJsonCache("hnIdxVer", version);
+  }
+  if (!version) return [];
+  const idx = HN_API + "/galleriesindex/galleries." + version + ".index";
+  const dat = HN_API + "/galleriesindex/galleries." + version + ".data";
+  const key = hnHashTermino(term);
+  const raiz = await hnNodoEn(idx, 0);
+  const dato = await hnBuscarB(idx, key, raiz);
+  if (!dato) return [];
+  return await hnIdsDeDato(dat, dato);
+}
+
+async function hnBuscar(q) {
+  const term = String(q || "").trim().toLowerCase().replace(/_/g, " ");
+  if (!term) return [];
+  const nm = term.match(/^(artist|female|male|tag|series|language|character|group|parody|type):(.+)$/);
+  if (nm) {
+    // término con namespace: la lista nozomi de esa etiqueta (la receta
+    // de multiTagSearch con un solo término positivo).
+    const val = nm[2].replace(/\s+/g, "_");
+    const area = (nm[1] === "female" || nm[1] === "male") ? "tag" : nm[1];
+    const tag = nm[1] === "female" ? "female:" + val : nm[1] === "male" ? "male:" + val : val;
+    const ids = await hnNozomi(area, encodeURIComponent(tag), 1);
+    return await hnCardsDeGids(ids, 24);
+  }
+  const ids = await hnBuscaPlana(term);
+  return await hnCardsDeGids(ids.slice(0, 24), 24);
+}
+
+async function hnHome(page, orden) {
+  const ids = orden === "semana"
+    ? await hnNozomi("popular", "week", page)
+    : await hnNozomi("date", "added", page);
+  return hnCardsDeGids(ids, 12);
+}
+
+// ----------------------------------------------------- ExHentai (ex)
+// Sin extensión de referencia (retirada por DMCA): la receta es la de
+// los clientes abiertos (JSEhViewer/Ehentai-Parser, JHenTai). NECESITA
+// CUENTA: las galletas (igneous, ipb_member_id, ipb_pass_hash) viajan
+// en el setting «exGalletas» (Ajustes ▸ Plugins ▸ MangaTrack), una sola
+// línea pegada tal cual. Listas y fichas = HTML; páginas = el visor
+// continuo (mpv, que trae TODAS las llaves de una) + imagedispatch por
+// página (URL real y medidas). Las imágenes viajan por ehgt.org (el
+// espejo público: el pintor de Kino no lleva galletas).
+const EX_BASE = "https://exhentai.org";
+
+function exGalletas() {
+  return String(kino.config.get("exGalletas") || "").trim();
+}
+
+async function exGet(ruta) {
+  const g = exGalletas();
+  if (!g) {
+    throw kino.error("not_allowed", "sin galletas de ExHentai", {
+      userMessage: "ExHentai necesita tu cuenta: pega tus galletas (igneous, ipb_member_id, ipb_pass_hash) en Ajustes ▸ Plugins ▸ MangaTrack ▸ Galletas de ExHentai.",
+    });
+  }
+  const r = await kino.fetch(EX_BASE + ruta, {
+    headers: {
+      Accept: "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
+      "User-Agent": UA_ESCRITORIO,
+      Referer: EX_BASE + "/",
+      Cookie: g,
+    },
+    timeoutMs: 9000,
+  });
+  if (!r.ok) throw kino.error("network", "HTTP " + r.status, {
+    userMessage: "ExHentai respondió " + r.status + ": revisa tus galletas en Ajustes ▸ Plugins ▸ MangaTrack.",
+  });
+  const html = await r.text();
+  if (!/<\s*(?:!DOCTYPE|html)/i.test(html)) {
+    throw kino.error("network", "respuesta sin página", {
+      userMessage: "ExHentai no abrió esta página (galletas vencidas o cuenta sin acceso). Revisa las galletas en Ajustes.",
+    });
+  }
+  return html;
+}
+
+function exCards(html, max) {
+  const out = [];
+  const seen = {};
+  const re = /<a[^>]*href="https?:\/\/exhentai\.org\/g\/(\d+)\/(\w+)[/?"]*"[^>]*>([\s\S]{20,4000}?)<\/a>/gi;
+  let m;
+  while ((m = re.exec(html)) !== null && out.length < max) {
+    const b = m[3];
+    const ruta = "/g/" + m[1] + "/" + m[2] + "/";
+    const t = (b.match(/<div[^>]*class="[^"]*glink[^"]*"[^>]*>([\s\S]*?)<\/div>/i)
+      || b.match(/<img[^>]*\btitle="([^"]+)"/i) || ["", ""])[1] || "";
+    const tit = clean(String(t).replace(/<[^>]*>/g, " "));
+    const img = (b.match(/<img[^>]*(?:data-src|src)="([^"]+)"/i) || ["", ""])[1] || "";
+    if (!tit || seen[ruta]) continue;
+    seen[ruta] = 1;
+    out.push({ url: "/ex" + ruta, title: tit,
+      poster: String(img).replace("https://s.exhentai.org/", "https://ehgt.org/"), label: "+18" });
+  }
+  log("EX tarjetas: " + out.length);
+  return out;
+}
+
+// Recientes: /?page=N (cuenta desde 0). Populares: /popular (una página).
+async function exHome(orden, page) {
+  if (orden === "popular") return exCards(await exGet("/popular"), 20);
+  return exCards(await exGet("/?page=" + Math.max(0, page - 1)), 20);
+}
+
+async function exBuscar(q) {
+  const qq = String(q || "").trim();
+  if (!qq) return [];
+  return exCards(await exGet("/?f_search=" + encodeURIComponent(qq) + "&page=0"), 30);
+}
+
+// La ficha: #gn (título), #gd1 (portada), etiquetas y la fila
+// «Length: N pages». Galería = serie con UN capítulo («Leer»).
+async function exSerie(url) {
+  const ruta = String(url).replace(/^\/ex/, "").replace(/\/$/, "");
+  const html = await exGet(ruta + "/");
+  const titulo = clean(((((html.match(/<h1[^>]*id="gn"[^>]*>([\s\S]*?)<\/h1>/i)
+    || html.match(/property="og:title"[^>]*content="([^"]+)"/i)) || ["", ""])[1]) || "").replace(/<[^>]*>/g, " "));
+  const gd1 = (html.match(/<div[^>]*id="gd1"[^>]*>([\s\S]{0,600}?)<\/div>/i) || ["", ""])[1] || "";
+  const cov = ((gd1.match(/url\(([^)]+)\)/i) || ["", ""])[1] || "")
+    .replace(/^['"]|['"]$/g, "")
+    .replace("https://s.exhentai.org/", "https://ehgt.org/");
+  const generos = [];
+  const reT = /<a[^>]*href="https?:\/\/exhentai\.org\/tag\/[^"]*"[^>]*>([\s\S]{0,120}?)<\/a>/gi;
+  let mt;
+  while ((mt = reT.exec(html)) && generos.length < 14) {
+    const g = clean(mt[1].replace(/<[^>]*>/g, " "));
+    if (g && !/^\d+ pages$/i.test(g)) generos.push(g);
+  }
+  const ml = html.match(/Length:<\/td>\s*<td[^>]*>([\s\S]{0,80}?)<\/td>/i)
+    || html.match(/([\d,]+)\s*pages/i);
+  const nPags = ml ? parseInt(String(ml[1]).replace(/[^0-9]/g, ""), 10) || 0 : 0;
+  const meta = { title: titulo, poster: cov };
+  if (generos.length) meta.generos = generosLimpia(generos);
+  const caps = [{ num: "1", title: "Leer", url: "/ex" + ruta + "/" }];
+  log("EX ficha: «" + titulo + "» (" + (nPags || "?") + " páginas)");
+  return { meta: meta, chapters: caps };
+}
+
+// Las páginas: 1) el visor continuo (mpv) trae TODAS las llaves de la
+// galería; 2) imagedispatch por página da la URL real con sus medidas
+// (sin medir después). Tandas de 6 con reloj: lo que no alcanzó queda
+// dicho con franqueza (el presupuesto de pantalla de Kino es de 20 s).
+let exUltimoCorte = "";
+async function exImages(url) {
+  const m = String(url).match(/^\/ex\/g\/(\d+)\/(\w+)/);
+  if (!m) return [];
+  const gid = m[1];
+  const token = m[2];
+  const t0 = Date.now();
+  const htmlMpv = await exGet("/mpv/" + gid + "/" + token + "/");
+  const script = (htmlMpv.match(/<script[^>]*>[\s\S]*?var gid=[\s\S]*?<\/script>/i) || [""])[0];
+  const mpvkey = (script.match(/var mpvkey = "(\w+)"/) || [])[1] || "";
+  const i0 = script.indexOf("["), i1 = script.lastIndexOf("]");
+  let lista = [];
+  try { lista = (i0 >= 0 && i1 > i0) ? JSON.parse(script.slice(i0, i1 + 1)) : []; }
+  catch (e) { lista = []; }
+  const imgkeys = lista.map((x) => (x && x.k) || "").filter(Boolean);
+  if (!imgkeys.length || !mpvkey) {
+    throw kino.error("network", "mpv sin llaves", {
+      userMessage: "ExHentai no entregó la lista de páginas de esta galería.",
+    });
+  }
+  const out = [];
+  exUltimoCorte = "";
+  for (let i = 0; i < imgkeys.length; i += 6) {
+    if (Date.now() - t0 > 14000 && out.length) { exUltimoCorte = "Se cargaron " + out.length + " de " + imgkeys.length + " páginas: la galería es larga y el reloj de Kino es corto. Ábrela de nuevo para seguir."; break; }
+    const lote = imgkeys.slice(i, i + 6);
+    const rs = await Promise.all(lote.map(async (k, j) => {
+      try {
+        const r = await kino.fetch("https://s.exhentai.org/api.php", {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            "User-Agent": UA_ESCRITORIO,
+            Referer: EX_BASE + "/",
+            Cookie: exGalletas(),
+          },
+          body: { json: { method: "imagedispatch", gid: parseInt(gid, 10), page: i + j + 1, imgkey: k, mpvkey: mpvkey } },
+          timeoutMs: 8000,
+        });
+        if (!r.ok) return null;
+        return await r.json();
+      } catch (e) { return null; }
+    }));
+    for (let j = 0; j < rs.length; j++) {
+      const d = rs[j];
+      if (!d || !d.i) continue;
+      const im = { url: String(d.i).replace("https://s.exhentai.org/", "https://ehgt.org/") };
+      const w = parseInt(d.xres, 10), h = parseInt(d.yres, 10);
+      if (w > 0 && h > 0) { im.w = w; im.h = h; }
+      out.push(im);
+    }
+  }
+  log("EX lector: " + out.length + "/" + imgkeys.length + " páginas");
+  return out;
+}
+
 // La copia local de una imagen si ya está en el almacén (lectura sin
 // red para el dibujado); si no hay, null. Vale para cualquier casa:
 // la clave es la propia dirección de la imagen.
@@ -2538,6 +3412,21 @@ function imgHeadersDeUrl(u) {
   // siempre (y shademanga.com/api/media/<ruta> queda como plan B).
   if (s.indexOf("/sm/") === 0 || /(^|[.])shademanga[.]com([/:]|$)/i.test(s))
     return { Referer: SM_BASE + "/", "User-Agent": UA_ESCRITORIO };
+  // v0.4.105 — las 18+: cada casa con su presentación. Hitomi exige
+  // Referer de hitomi.la en TODOS sus servidores (ltn/atn/a*/w* de
+  // gold-usergeneratedcontent.net); NHentai sirve sus imágenes en
+  // i*.nhentai.to; TMOHentai en su propio host; ExHentai en ehgt.org
+  // (el espejo público, pues el pintor no lleva galletas).
+  if (s.indexOf("/hn/") === 0 || /(^|[./])gold-usergeneratedcontent[.]net([/:]|$)/i.test(s)
+    || /(^|[./])hitomi[.]la([/:]|$)/i.test(s))
+    return { Referer: HN_REF, "User-Agent": UA_ESCRITORIO };
+  if (s.indexOf("/nn/") === 0 || /(^|[./])nhentai[.]to([/:]|$)/i.test(s))
+    return { Referer: NN_BASE + "/", "User-Agent": UA_ESCRITORIO };
+  if (s.indexOf("/th/") === 0 || /(^|[./])tmohentai[.]com([/:]|$)/i.test(s))
+    return { Referer: TH_BASE + "/", "User-Agent": UA_MOVIL };
+  if (s.indexOf("/ex/") === 0 || /(^|[./])exhentai[.]org([/:]|$)/i.test(s)
+    || /(^|[./])ehgt[.]org([/:]|$)/i.test(s))
+    return { Referer: EX_BASE + "/", "User-Agent": UA_ESCRITORIO };
   return null;
 }
 
@@ -3328,6 +4217,15 @@ function borrarClave(clave) {
   return setJsonTxt(clave, "");
 }
 
+// v0.4.105 — lectura de las cachés desechables (la contraparte de
+// setJsonCache): JSON guardado o el defecto; nunca lanza.
+function getJsonCache(clave, fallback) {
+  try {
+    const v = (typeof kino.storage === "object" && kino.storage) ? kino.storage.get(clave) : null;
+    return v ? JSON.parse(v) : fallback;
+  } catch (e) { return fallback; }
+}
+
 function setJsonCache(clave, val) {
   let txt = "";
   try { txt = JSON.stringify(val); } catch (e) { return false; }
@@ -3660,6 +4558,9 @@ async function vigiaUnUrl(url) {
   await null;
   const f = fuenteDeUrl(url);
   if (!f) return "";
+  // v0.4.105 — el vigía tampoco revisa las fuentes 18+: el hentai no
+  // toca la campana ni AniList.
+  if (f.es18) return "";
   let caps = null;
   if (f.id === "mangadex") {
     const id = url.replace(/^[/]title[/]/, "").replace(/[/]$/, "");
@@ -5907,6 +6808,11 @@ async function dimsDeImagen(url) {
   const u = String(url || "");
   try {
     const ops = { maxBytes: 16384, timeoutMs: 5000 };
+    // v0.4.105 — las casas que niegan el paso a las peticiones desnudas
+    // se miden presentándose (la misma cabecera que usa el pintor).
+    const hh18 = imgHeadersDeUrl(u);
+    if (hh18) ops.headers = Object.assign({
+      Accept: "image/webp,image/apng,image/*,*/*;q=0.8" }, hh18);
     if (/m440\.in|bp\.blogspot\.com/i.test(u)) {
       ops.headers = {
         Accept: "image/webp,image/apng,image/*,*/*;q=0.8",
@@ -6195,7 +7101,150 @@ function fuentesTree() {
     body: { type: "ListView", key: "listaFuentes", items: items } };
 }
 
+// v0.4.105 — el Inicio del modo 18+: SOLO la fuente 18+ activa, con
+// sus dos rieles (populares y recientes) y la tarjeta de búsqueda.
+// Sin «Seguir leyendo», «Lo que sigo», chips ni catálogo: el hentai no
+// se mezcla con la estantería normal. Presupuesto de peticiones por
+// pantalla respetado casa por casa: TMO/NHentai/ExHentai piden sus dos
+// listas HTML (2 pedidos); Hitomi factura 1 pedido POR galería (su
+// API de bloques), así que su riel trae 6 tarjetas (7 pedidos) y su
+// segundo riel no sale: la búsqueda y el «Ver más» (del almacén, sin
+// red) completan la pantalla.
+async function home18Tree() {
+  const f18 = fuente18Activa();
+  let populares = [];
+  let recientes = [];
+  let caida = "";
+  try {
+    if (f18.id === "hitomi") {
+      const ids = await hnNozomi("popular", "week", 1);
+      populares = await hnCardsDeGids(ids.slice(0, 6), 6);
+    } else if (f18.id === "tmohentai") {
+      populares = await thHome(1, "likes_count");
+      await kino.sleep(1100);   // su rate limit: 1 pedido por segundo
+      recientes = await thHome(1, "creation");
+    } else if (f18.id === "nhentaito") {
+      populares = await nnLista("most-favorited", 1);
+      recientes = await nnLista("newest", 1);
+    } else {
+      populares = await exHome("popular", 1);
+      recientes = await exHome("recientes", 1);
+    }
+  } catch (e) {
+    log("home 18+ " + f18.id + ": " + ((e && e.message) || e));
+    caida = (e && e.userMessage) || (f18.nombre + " no respondió.");
+  }
+  const vp18 = {};
+  populares = populares.filter((x) => (!vp18[x.url] && (vp18[x.url] = 1)));
+  const vr18 = {};
+  recientes = recientes.filter((x) => (!vr18[x.url] && (vr18[x.url] = 1)));
+  const guardarRiel18 = function (key, obj) {
+    try {
+      if (!setJsonCache("riel:" + key, obj)) log("riel " + key + " sin guardar: almacén lleno");
+    } catch (e) { log("riel " + key + " sin guardar: " + ((e && e.message) || e)); }
+  };
+  if (populares.length) guardarRiel18("railPop18", { f: f18.id, tit: "Populares de " + f18.nombre,
+    titEn: "Popular on " + f18.nombre, items: populares, page: 1, mas: false, start: 0 });
+  if (recientes.length) guardarRiel18("railRec18", { f: f18.id, tit: "Recientes de " + f18.nombre,
+    titEn: "Recent on " + f18.nombre, items: recientes, page: 1, mas: false, start: 0 });
+  // El aviso honesto cuando la casa no abrió (sin galletas de ExHentai,
+  // el muro de hitomi.la, una caída): su mensaje y el selector 18+ a
+  // un toque para probar otra casa.
+  const aviso18 = caida ? [
+    { type: "Card", key: "caida18", flush: true, onTap: { event: "fuente18Open" },
+      children: [
+        { type: "Text", text: f18.nombre + " (18+) no respondió", textEn: f18.nombre + " (18+) did not respond",
+          style: "h3", padding: 16 },
+        { type: "Text", text: caida + " Toca aquí para elegir otra fuente 18+.",
+          textEn: caida + " Tap here to pick another 18+ source.",
+          style: "caption", color: "muted", padding: 16 },
+      ] },
+  ] : [];
+  // El hero del modo 18+ (el mismo banner de Kino, con su etiqueta
+  // honesta): sale de las populares del día, sin pedido extra.
+  let hero18 = [];
+  if (populares.length) {
+    const dia18 = Math.floor(Date.now() / 86400000);
+    const it18 = populares[dia18 % populares.length];
+    if (it18 && it18.title && it18.url) {
+      const hNodo18 = {
+        type: "heroCard",
+        title: String(it18.title).slice(0, 60),
+        titleEn: String(it18.title).slice(0, 60),
+        text: "Destacado de hoy en " + f18.nombre + " (18+)",
+        textEn: "Today's pick on " + f18.nombre + " (18+)",
+        buttons: [
+          { type: "ElevatedButton", labelText: "Ver serie", labelTextEn: "Open series",
+            onPressed: { event: "openSeries", arg: it18.url } },
+          { type: "TextButton", labelText: "Buscar", labelTextEn: "Search",
+            onPressed: { event: "goSearch" } },
+        ],
+      };
+      if (it18.poster) hNodo18.image = it18.poster;
+      hero18 = [hNodo18];
+    }
+  }
+  if (!populares.length && !recientes.length && !caida) {
+    return { type: "Column", padding: 16, gap: 12, children: [
+      { type: "Text", text: f18.nombre + " (18+) no trajo nada ahora.",
+        textEn: f18.nombre + " (18+) brought nothing now.", color: "muted" },
+      { type: "ElevatedButton", icon: "search", labelText: "Buscar en " + f18.nombre,
+        labelTextEn: "Search on " + f18.nombre, onPressed: { event: "goSearch" } },
+    ] };
+  }
+  return { type: "SingleChildScrollView", key: "home18", children: []
+    .concat(hero18)
+    .concat(aviso18)
+    .concat(railOf("Populares de " + f18.nombre, "Popular on " + f18.nombre, populares, "railPop18", "p-"))
+    .concat(railOf("Recientes de " + f18.nombre, "Recent on " + f18.nombre, recientes, "railRec18", "r-"))
+    .concat([{ type: "Card", key: "busca18", flush: true, onTap: { event: "goSearch" },
+      children: [
+        { type: "Text", text: "Buscar en " + f18.nombre + " (18+)", textEn: "Search on " + f18.nombre + " (18+)",
+          style: "h3", padding: 16 },
+        { type: "Text", text: "Título, artista (artist: …) o etiqueta (female: …) según la fuente.",
+          textEn: "Title, artist (artist: …) or tag (female: …) depending on the source.",
+          style: "caption", color: "muted", padding: 16 },
+      ] }]) };
+}
+
+// v0.4.105 — la lista de fuentes 18+ del selector «18+» de la barra:
+// la activa relenda con su ✓ y, arriba de todo, la salida limpia del
+// modo (la misma puerta que elegir una fuente normal).
+function fuentes18Tree() {
+  const f18 = fuente18Activa();
+  const on18 = modo18On();
+  const items = [
+    { type: "ListTile", key: "fs18-salir", title: "Salir del modo 18+",
+      subtitle: "Vuelve a " + fuenteActiva().nombre,
+      subtitleEn: "Back to " + fuenteActiva().nombre,
+      leading: { type: "Icon", name: "arrow_back", color: "muted" },
+      onTap: { event: "fuente18Salir" } },
+    { type: "Text", text: "Fuentes 18+ (contenido adulto)", textEn: "18+ sources (adult content)",
+      style: "caption", color: "muted", padding: { h: 16, v: 8 } },
+  ].concat(FUENTES18.map(function (x) {
+    const activa = on18 && x.id === f18.id;
+    const t = {
+      type: "ListTile", key: "fs18-" + x.id, selected: activa,
+      title: x.nombre,
+      subtitle: activa ? "Fuente 18+ activa" : "Toca para cambiar",
+      subtitleEn: activa ? "Active 18+ source" : "Tap to switch",
+      onTap: activa ? { event: "fuente18Actual" } : { event: "fuente18Elegir", arg: x.id },
+    };
+    if (activa) t.trailing = { type: "Icon", name: "check", color: "primary" };
+    return t;
+  }));
+  return { type: "Scaffold",
+    appBar: { type: "AppBar", key: "barFuentes18", title: "Fuentes 18+", titleEn: "18+ sources",
+      leading: { type: "IconButton", key: "backFuentes18", icon: "arrow_back",
+        labelText: "Atrás", labelTextEn: "Back", onPressed: { event: "popBack" } },
+      actions: [] },
+    body: { type: "ListView", key: "listaFuentes18", items: items } };
+}
+
 async function homeTree() {
+  // v0.4.105 — en modo 18+ el Inicio entero es de la fuente 18+
+  // (la sección la viste el selector «18+» de la barra).
+  if (modo18On()) return home18Tree();
   const f = fuenteActiva();
   let html = "";
   let populares = [];
@@ -7293,8 +8342,11 @@ function searchTree(state) {
   // ausente por ítem), así que su opción mezcla todo el sitio.
   const sec = state.resultsSec === "adultos" ? "adultos" : "";
   const fid = fuenteActiva().id;
-  const secSolo = fid === "shademanga" || fid === "manhwaweb" || fid === "mangadex";
-  const secMezcla = fid === "mangaball";
+  // v0.4.105 — en modo 18+ el buscador es de la fuente 18+ activa: su
+  // título lo dice y el desplegable de sección no aplica ahí.
+  const en18 = modo18On();
+  const secSolo = !en18 && (fid === "shademanga" || fid === "manhwaweb" || fid === "mangadex");
+  const secMezcla = !en18 && fid === "mangaball";
   const hijosBusca = [{
     type: "TextField", key: "q", kind: "search", value: q,
     labelText: "Título", labelTextEn: "Title",
@@ -7312,7 +8364,10 @@ function searchTree(state) {
     labelText: "Buscar", labelTextEn: "Search", submit: true });
   return {
     type: "Scaffold",
-    appBar: { type: "AppBar", key: "barSearch", title: "Buscar manga", titleEn: "Search manga", actions: [] },
+    appBar: { type: "AppBar", key: "barSearch",
+      title: en18 ? "Buscar en " + fuente18Activa().nombre + " (18+)" : "Buscar manga",
+      titleEn: en18 ? "Search on " + fuente18Activa().nombre + " (18+)" : "Search manga",
+      actions: [] },
     body: { type: "SingleChildScrollView", key: "searchBody", children: [{
       type: "Column", children: [
         { type: "Form", key: "search", onSubmitted: "search", gap: 8, padding: 16, children: hijosBusca },
@@ -7679,7 +8734,12 @@ function rielTree(key) {
   if (!r || typeof r !== "object" || !Array.isArray(r.items)) {
     return errorTree("Esta sección ya no está en el almacén: vuelve al Inicio y toca «Ver más» otra vez.");
   }
-  const f = fuentePorId(r.f || "leercapitulo");
+  // v0.4.105 — los rieles del modo 18+ viajan con el id de su fuente
+  // 18+ (hitomi, tmohentai…): no está en FUENTES, así que se resuelve
+  // primero ahí antes de caer al selector normal.
+  let f = null;
+  for (let i = 0; i < FUENTES18.length; i++) if (FUENTES18[i].id === r.f) f = FUENTES18[i];
+  if (!f) f = fuentePorId(r.f || "leercapitulo");
   const todos = r.items;
   const start = Math.max(0, parseInt(r.start, 10) || 0);
   // v0.4.29 — la ventana visible se dibuja con las portadas MW ya
@@ -7870,6 +8930,8 @@ export async function screen(ev) {
     if (route.name === "colElegir") return colElegirTree(state);
     // v0.4.34 — la lista de fuentes del selector de la barra.
     if (route.name === "fuentes") return fuentesTree();
+    // v0.4.105 — la lista de fuentes 18+ del selector «18+» de la barra.
+    if (route.name === "fuentes18") return fuentes18Tree();
     // v0.4.55 — la pantalla «Descubrir» de Para ti.
     if (route.name === "descubre") return descubreTree(getJson("paraTi", null));
     // v0.4.58 — Mi AniList: la cuenta de la persona, por estados.
@@ -7915,6 +8977,12 @@ export async function screen(ev) {
         { type: "TextButton", key: "fuenteBtn", icon: "expand_more",
           labelText: fuenteActiva().nombre, labelTextEn: fuenteActiva().nombre,
           onPressed: { event: "fuentesOpen" } },
+        // v0.4.105 — el selector «18+»: hermano del de fuentes. Apagado
+        // dice «18+»; encendido nombra la fuente adulta activa.
+        { type: "TextButton", key: "btn18", icon: "expand_more",
+          labelText: modo18On() ? fuente18Activa().nombre + " 18+" : "18+",
+          labelTextEn: modo18On() ? fuente18Activa().nombre + " 18+" : "18+",
+          onPressed: { event: "fuente18Open" } },
       ] },
       actions: [
         { type: "IconButton", icon: "search", key: "goSearch",
@@ -8402,18 +9470,47 @@ export async function screenEvent(ev) {
     }
     if (name === "fuenteElegir") {
       const f2 = fuentePorId(String(ev.arg || ""));
-      if (f2.id === fuenteActiva().id) return { toast: "Ya estás viendo " + f2.nombre + "." };
+      if (f2.id === fuenteActiva().id && !modo18On()) return { toast: "Ya estás viendo " + f2.nombre + "." };
+      // v0.4.105 — elegir una fuente normal TAMBIÉN sale del modo 18+
+      // (la portada vuelve a la fuente elegida, como pidió el diseño).
+      const salia18 = modo18On();
+      setJson("modo18", 0);
       setJson("fuente", f2.id);
       return { state: { detail: null, reader: null, results: null, resultsQ: null },
         route: { pop: true },
-        toast: "Cambiando a " + f2.nombre + "…" };
+        toast: (salia18 ? "Saliendo del modo 18+. " : "") + "Cambiando a " + f2.nombre + "…" };
     }
     if (name === "cambiarFuente") {
       const f2 = fuentePorId(String(ev.arg || ""));
-      if (f2.id === fuenteActiva().id) return { toast: "Ya estás viendo " + f2.nombre + "." };
+      if (f2.id === fuenteActiva().id && !modo18On()) return { toast: "Ya estás viendo " + f2.nombre + "." };
+      setJson("modo18", 0);
       setJson("fuente", f2.id);
       return { state: { detail: null, reader: null, results: null, resultsQ: null },
         toast: "Cambiando a " + f2.nombre + "…" };
+    }
+    // v0.4.105 — los eventos del selector «18+»: abrir su lista,
+    // elegir una fuente adulta (activa el modo y recarga el Inicio),
+    // la activa avisada y la salida limpia al modo normal.
+    if (name === "fuente18Open") return { route: { push: "fuentes18" } };
+    if (name === "fuente18Actual") {
+      return { toast: "Ya estás viendo " + fuente18Activa().nombre + " (18+)." };
+    }
+    if (name === "fuente18Elegir") {
+      const f18n = fuente18PorId(String(ev.arg || ""));
+      if (modo18On() && fuente18Activa().id === f18n.id) {
+        return { toast: "Ya estás viendo " + f18n.nombre + " (18+)." };
+      }
+      setJson("fuente18", f18n.id);
+      setJson("modo18", 1);
+      return { state: { detail: null, reader: null, results: null, resultsQ: null },
+        route: { pop: true },
+        toast: "Modo 18+ en " + f18n.nombre + "…" };
+    }
+    if (name === "fuente18Salir") {
+      setJson("modo18", 0);
+      return { state: { detail: null, reader: null, results: null, resultsQ: null },
+        route: { pop: true },
+        toast: "Volviendo a " + fuenteActiva().nombre + "…" };
     }
     if (name === "catGenre" || name === "catType" || name === "catStatus" || name === "catOrder" || name === "catDemo") {
       const c = getJson("cat", {}) || {};
@@ -8690,6 +9787,24 @@ export async function screenEvent(ev) {
     if (name === "search") {
       const q = String((ev.value && ev.value.q) || "").trim();
       if (!q) return { toast: "Escribe un título." };
+      // v0.4.105 — en modo 18+ la búsqueda le pregunta a la fuente 18+
+      // activa (Hitomi con sus nozomi/B-tree, TMO/NHentai/ExHentai con
+      // su buscador web). El desplegable de sección no existe aquí.
+      if (modo18On()) {
+        const f18 = fuente18Activa();
+        let res18 = [];
+        try {
+          if (f18.id === "hitomi") res18 = await hnBuscar(q);
+          else if (f18.id === "tmohentai") res18 = await thBuscar(q);
+          else if (f18.id === "nhentaito") res18 = await nnBuscar(q);
+          else res18 = await exBuscar(q);
+        } catch (e18) {
+          log("busca 18+ " + f18.id + ": " + ((e18 && e18.message) || e18));
+          return { toast: (e18 && e18.userMessage) || "La búsqueda en " + f18.nombre + " falló. Inténtalo de nuevo." };
+        }
+        return { state: { results: res18, resultsQ: q, resultsSec: "" },
+          toast: res18.length ? res18.length + " resultados" : "Sin resultados" };
+      }
       // v0.4.99 — ShadeManga: el desplegable de la pantalla de busca
       // elige sección (Todo el sitio / Solo +18). BUG de la 0.4.95
       // arreglado de paso: la pantalla de búsqueda tenía su propia
@@ -10960,6 +12075,9 @@ function idsEspeciales(titulo, limpio) {
 // igual.
 function avisarAnitrack(d, ch, fSer) {
   try {
+    // v0.4.105 — las fuentes 18+ jamás se marcan en AniList/MAL: el
+    // hentai no viaja a las listas de la persona.
+    if (fSer && fSer.es18) return Promise.resolve(null);
     if (typeof kino.plugins !== "object" || !kino.plugins) return Promise.resolve(null);
     const titulo = ((d && d.meta && d.meta.title) || "").trim();
     const num = parseFloat(ch && ch.num);
@@ -11082,7 +12200,15 @@ async function abrirCapitulo(d, idx, conRuta, retomar) {
   // espera por él.
   const avisoAnitrack = avisarAnitrack(d, ch, fSer);
   let images = [];
-  if (fSer.id === "mangadex") {
+  // v0.4.105 — las 18+: cada casa trae su lector propio (Hitomi con su
+  // API y gg.js, TMO con su reader, NHentai con sus miniaturas, y
+  // ExHentai con mpv + imagedispatch, que ya trae medidas).
+  if (fSer.es18) {
+    if (fSer.id === "hitomi") images = await hnImages(ch.url);
+    else if (fSer.id === "tmohentai") images = await thImages(ch.url);
+    else if (fSer.id === "nhentaito") images = await nnImages(ch.url);
+    else images = await exImages(ch.url);
+  } else if (fSer.id === "mangadex") {
     images = await mdImages(ch.url);
   } else if (fSer.id === "inmanga") {
     images = await imImages(ch.url);
@@ -11224,6 +12350,23 @@ async function abrirCapitulo(d, idx, conRuta, retomar) {
 async function cargarSerie(url, conRuta) {
   const f = fuenteDeUrl(url);
   if (!f) return { toast: "Esa serie no es de ninguna fuente conocida." };
+  // v0.4.105 — las 18+: cada galería es una serie con UN capítulo
+  // («Leer»). Sin progreso de AniTrack ni relacionados (el hentai no
+  // se marca en AniList) y sin ventana de capítulos: directo al detalle.
+  if (f.es18) {
+    let s18;
+    if (f.id === "hitomi") s18 = await hnSerie(url);
+    else if (f.id === "tmohentai") s18 = await thSerie(url);
+    else if (f.id === "nhentaito") s18 = await nnSerie(url);
+    else s18 = await exSerie(url);
+    if (s18.aviso) return { toast: s18.aviso };
+    const meta18 = s18.meta;
+    meta18.totalCaps = s18.chapters.length;
+    log("serie lista (" + f.nombre + " 18+): " + meta18.title + " / " + s18.chapters.length + " capítulo(s)");
+    const resp18 = { state: { detail: { url: url, meta: meta18, chapters: s18.chapters, capStart: 0, capsTotal: s18.chapters.length } } };
+    if (conRuta) resp18.route = { push: "detail", params: { url: url } };
+    return resp18;
+  }
   let meta;
   let full = null;   // lista COMPLETA (asc: del capítulo 1 al más nuevo), hasta 1200
   if (f.id === "mangadex") {
@@ -11328,7 +12471,7 @@ async function cargarSerie(url, conRuta) {
     const alVinc = getJson("alId:" + url, null);
     const alId = (meta && meta.anilistId) || (alVinc && alVinc.al) || 0;
     const malId = (meta && meta.malId) || (alVinc && alVinc.mal) || 0;
-    if ((alId || malId) && full && full.length) {
+    if (!f.es18 && (alId || malId) && full && full.length) {
       const ahora = Date.now();
       const clave = "alProg:" + url;
       let visto = null;

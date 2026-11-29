@@ -1,7 +1,7 @@
 {
   "id": "mangatrack",
   "name": "MangaTrack",
-  "version": "0.4.104",
+  "version": "0.4.105",
   "creator": "Susejing",
   "description": "Lee mangas en español en tu TV o teléfono (LeerCapitulo, LectorXd, MangaDex, InManga, MangaOni, Mangas.in y ManhwaWeb) con el panel de capítulos al final de la lectura, la vinculación con AniList que busca en todas las fuentes a la vez (y en lote desde Mi AniList) y el riel de mangas relacionados en cada serie.",
   "apiVersion": 19,
@@ -56,7 +56,18 @@
     "cdn.shademanga.com",
     "media.shademanga.com",
     "smhentai.com",
-    "*.smhentai.com"
+    "*.smhentai.com",
+    "hitomi.la",
+    "*.gold-usergeneratedcontent.net",
+    "ltn.gold-usergeneratedcontent.net",
+    "atn.gold-usergeneratedcontent.net",
+    "nhentai.to",
+    "*.nhentai.to",
+    "tmohentai.com",
+    "www.tmohentai.com",
+    "exhentai.org",
+    "s.exhentai.org",
+    "ehgt.org"
   ],
   "capabilities": [
     "screen",
@@ -132,6 +143,13 @@
       "labelEn": "Clear picture cache",
       "type": "action",
       "confirm": "Borra solo portadas y páginas guardadas. Favoritos, seguidos y progreso no se tocan."
+    },
+    {
+      "key": "exGalletas",
+      "label": "Galletas de ExHentai",
+      "labelEn": "ExHentai cookies",
+      "type": "password",
+      "hint": "Pega tu línea de galletas de exhentai.org: igneous=…; ipb_member_id=…; ipb_pass_hash=… (necesaria para leer ExHentai; Hitomi, TMOHentai y NHentai no la usan)."
     }
   ]
 }
