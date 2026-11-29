@@ -1096,7 +1096,7 @@
 // Las dos son aditivas: un Kino más antiguo lo ignora y sigue con la
 // tira vertical de siempre, sin queja ni rechazo.
 
-const VERSION = "0.4.101";
+const VERSION = "0.4.102";
 const BASE = "https://www.leercapitulo.co";   // base de los helpers de LeerCapitulo
 // Capítulos que se muestran a la vez en el detalle de una serie (una
 // "ventana"): el estado de una pantalla de Kino admite 64 KB y una
@@ -3213,7 +3213,16 @@ function getJson(key, fallback) {
   } catch (e) { return fallback; }
 }
 function setJson(key, val) {
-  try { kino.storage.set(key, JSON.stringify(val)); return true; } catch (e) { log("storage: " + e); return false; }
+  try { kino.storage.set(key, JSON.stringify(val)); return true; } catch (e) {
+    // v0.4.102 — almacén LLENO: una escritura estructural (favoritos,
+    // seguidos, estado de pantallas) no debe morir por culpa de cachés
+    // desechables. Registro, purga TODAS las cachés y reintenta UNA vez.
+    log("storage: " + e);
+    if (purgaCaches("rescate")) {
+      try { kino.storage.set(key, JSON.stringify(val)); return true; } catch (e2) { log("storage: " + e2); }
+    }
+    return false;
+  }
 }
 
 // ---------------------------------------------------------------- v0.4.5
@@ -3232,10 +3241,66 @@ function setJsonTxt(clave, txt) {
 
 function cacheIdx() { return getJson("cacheIdx", {}); }
 
+// v0.4.102 — presupuesto de caché. El cubo del almacén pasó a 16 MB
+// (storageLarge) y las precargas de catálogos grandes (el +18 de
+// ShadeManga precargó 120 portadas de golpe el 28 nov) lo llenaron
+// ENTERO: la escritura estructural siguiente murió con
+// «plugin storage full (16 MB)» y ese mismo día la actualización del
+// plugin dejó de entrar («El plugin no carga», sin evaluar código
+// nuevo: ni una línea en el log del teléfono). Ahora las cachés
+// desechables se mantienen bajo CACHE_TOPE: pasado el tope salen las
+// más viejas primero, jamás la recién escrita. Los datos personales
+// no pasan por aquí nunca.
+const CACHE_TOPE = 10 * 1024 * 1024;
+
 function regCache(clave, bytes) {
   const idx = cacheIdx();
   idx[clave] = { t: Date.now(), b: bytes };
+  purgaPresupuesto(idx, clave);
   setJsonTxt("cacheIdx", JSON.stringify(idx));
+}
+
+// v0.4.102 — mantiene el índice de cachés bajo CACHE_TOPE (o el tope
+// que se le pase, para el banco). Devuelve cuántas salieron.
+function purgaPresupuesto(idx, clave, tope) {
+  const T = tope || CACHE_TOPE;
+  let total = 0;
+  for (const k in idx) total += (idx[k] && idx[k].b) || 0;
+  if (total <= T) return 0;
+  const ks = Object.keys(idx)
+    .filter(function (k) { return k !== clave; })
+    .sort(function (a, b) { return ((idx[a] && idx[a].t) || 0) - ((idx[b] && idx[b].t) || 0); });
+  let fuera = 0;
+  for (let i = 0; i < ks.length && total > T; i++) {
+    total -= (idx[ks[i]] && idx[ks[i]].b) || 0;
+    borrarClave(ks[i]);
+    delete idx[ks[i]];
+    fuera++;
+  }
+  return fuera;
+}
+
+// v0.4.102 — la válvula grande: borra TODAS las cachés desechables del
+// almacén (las registradas en cacheIdx y las huérfanas con prefijo
+// conocido: «dimg:» portadas, «pgd:» páginas, «caps:» capítulos) y
+// deja el índice a cero. Favoritos, seguidos, progreso de lectura,
+// colecciones, ajustes y sesiones NO se tocan: solo material que el
+// plugin vuelve a pedir al sitio. La llama la acción «Vaciar caché»
+// de ajustes y el rescate de setJson cuando el almacén se llenó.
+function purgaCaches(motivo) {
+  let ks = [];
+  try { ks = (typeof kino.storage.keys === "function") ? (kino.storage.keys() || []) : []; } catch (e) { ks = []; }
+  const idx = cacheIdx();
+  let fuera = 0;
+  for (let i = 0; i < ks.length; i++) {
+    const k = ks[i];
+    if (k === "cacheIdx") continue;
+    if (!idx[k] && k.indexOf("dimg:") !== 0 && k.indexOf("pgd:") !== 0 && k.indexOf("caps:") !== 0) continue;
+    if (borrarClave(k)) fuera++;
+  }
+  setJsonTxt("cacheIdx", "{}");
+  log("purga (" + (motivo || "mano") + "): " + fuera + " cachés fuera");
+  return fuera;
 }
 
 // v0.4.6 — borrar una clave DE VERDAD. La cuota de 256 KB de Kino
@@ -7250,6 +7315,20 @@ function searchTree(state) {
 }
 
 // ------------------------------------------------------------- los exports
+
+// v0.4.102 — la acción de ajustes: la válvula manual. Kino la llama
+// cuando la persona toca el botón «Vaciar caché de imágenes» en la
+// pestaña del plugin (Ajustes ▸ Plugins ▸ MangaTrack). Mensaje de
+// hasta 300 caracteres; los datos personales jamás se tocan.
+async function action(key) {
+  if (key === "vaciarCache") {
+    const n = purgaCaches("ajustes");
+    return { message: n > 0
+      ? "Caché vaciada: " + n + " portadas y páginas fuera. Favoritos y seguidos intactos."
+      : "No había caché que vaciar. Favoritos y seguidos intactos." };
+  }
+  return { message: "Nada que hacer." };
+}
 
 // ------------------------------------------------- catálogo completo
 // La página /manga/ del sitio lista TODO el catálogo con filtros
@@ -11316,4 +11395,4 @@ async function cargarSerie(url, conRuta) {
 
 
 
-module.exports = { screen, screenEvent, homeTree, posterCard, paraCard, contado, chipsGenero, listaGenerosDe, textoTitulo, cargarCatalogo, catalogTree, FUENTES, fuenteActiva, fuentePorId, fuenteDeUrl, cargarSerie, job, vigiaUnUrl, vigiaId, favs, mwSerie, msActualizadosHome, sigoItemsDe, sigoPoolDe, sigoMezcla, railOf, gridOf, VERSION, avisarAnitrack, mdMeta, mbGet, mbCards, mbRuta, mbBuscar, mbCatalog, mbCaps, mbSerie, mbImages, mbCover, muroHeadersMB, imgHeadersDeUrl, smGet, smCards, smBuscar, smBuscarAdultos, smCatalog, smSerie, smImages, smGeneros, smGenerosAdultos, smToken, smCardsAdultos, smB64url, SM_BASE, ORDEN_SM, SM_TAGS_ADULTOS, mwBuscarAdultos, mdBuscarAdultos };
+module.exports = { screen, screenEvent, homeTree, posterCard, paraCard, contado, chipsGenero, listaGenerosDe, textoTitulo, cargarCatalogo, catalogTree, FUENTES, fuenteActiva, fuentePorId, fuenteDeUrl, cargarSerie, job, vigiaUnUrl, vigiaId, favs, mwSerie, msActualizadosHome, sigoItemsDe, sigoPoolDe, sigoMezcla, railOf, gridOf, VERSION, avisarAnitrack, mdMeta, mbGet, mbCards, mbRuta, mbBuscar, mbCatalog, mbCaps, mbSerie, mbImages, mbCover, muroHeadersMB, imgHeadersDeUrl, smGet, smCards, smBuscar, smBuscarAdultos, smCatalog, smSerie, smImages, smGeneros, smGenerosAdultos, smToken, smCardsAdultos, smB64url, SM_BASE, ORDEN_SM, SM_TAGS_ADULTOS, mwBuscarAdultos, mdBuscarAdultos, action, purgaCaches, purgaPresupuesto, setJson, regCache };

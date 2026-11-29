@@ -1,7 +1,7 @@
 {
   "id": "mangatrack",
   "name": "MangaTrack",
-  "version": "0.4.101",
+  "version": "0.4.102",
   "creator": "Susejing",
   "description": "Lee mangas en español en tu TV o teléfono (LeerCapitulo, LectorXd, MangaDex, InManga, MangaOni, Mangas.in y ManhwaWeb) con el panel de capítulos al final de la lectura, la vinculación con AniList que busca en todas las fuentes a la vez (y en lote desde Mi AniList) y el riel de mangas relacionados en cada serie.",
   "apiVersion": 19,
@@ -125,6 +125,13 @@
       "type": "toggle",
       "default": true,
       "hint": "Avisa en la campana de Inicio cuando tus favoritas tengan capítulo nuevo."
+    },
+    {
+      "key": "vaciarCache",
+      "label": "Vaciar caché de imágenes",
+      "labelEn": "Clear picture cache",
+      "type": "action",
+      "confirm": "Borra solo portadas y páginas guardadas. Favoritos, seguidos y progreso no se tocan."
     }
   ]
 }
