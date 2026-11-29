@@ -1096,7 +1096,7 @@
 // Las dos son aditivas: un Kino más antiguo lo ignora y sigue con la
 // tira vertical de siempre, sin queja ni rechazo.
 
-const VERSION = "0.4.102";
+const VERSION = "0.4.103";
 const BASE = "https://www.leercapitulo.co";   // base de los helpers de LeerCapitulo
 // Capítulos que se muestran a la vez en el detalle de una serie (una
 // "ventana"): el estado de una pantalla de Kino admite 64 KB y una
@@ -1248,7 +1248,7 @@ async function getHtmlDe(f, path) {
     const base = intento === 3 && esNube
       ? (f.id === "lectorxd" ? "https://www.lectorxd.com" : f.id === "mangasin" ? f.base : "https://www.manga-oni.com")
       : f.base;
-    const ops = { headers: h };
+    const ops = { headers: h, timeoutMs: 12000 };
     if (intento > 1) ops.timeoutMs = 7000;
     let r = null;
     try {
@@ -1578,7 +1578,8 @@ function mwLib(estado, tipo, demo, pag, generes, orden) {
 }
 
 async function mwGet(ruta) {
-  const r = await kino.fetch(MW_API + ruta, { headers: { Accept: "application/json" } });
+  // v0.4.103 — despertador (ver smGet).
+  const r = await kino.fetch(MW_API + ruta, { headers: { Accept: "application/json" }, timeoutMs: 8000 });
   if (!r.ok) throw kino.error("network", "HTTP " + r.status, {
     userMessage: "No se pudo conectar con ManhwaWeb (HTTP " + r.status + "). Inténtalo de nuevo.",
   });
@@ -2015,12 +2016,14 @@ const MB_LANGS = "es,es-ar,es-mx,es-es,es-la,es-419";
 const ORDEN_MB = [["views", "Populares"], ["lastupdate", "Recientes"]];
 
 async function mbGet(ruta) {
+  // v0.4.103 — despertador (ver smGet).
   const r = await kino.fetch(MB_BASE + ruta, {
     headers: {
       Accept: "application/json",
       Referer: MB_BASE + "/",
       "User-Agent": UA_ESCRITORIO,
     },
+    timeoutMs: 8000,
   });
   if (!r.ok) throw kino.error("network", "HTTP " + r.status, {
     userMessage: "No se pudo conectar con MangaBall (HTTP " + r.status + "). Inténtalo de nuevo.",
@@ -2207,12 +2210,19 @@ const ORDEN_SM = [["recientes", "Recientes"], ["vistos", "Populares"],
   ["adultos", "+18 Populares"], ["adultosaz", "+18 A-Z"]];
 
 async function smGet(ruta) {
+  // v0.4.103 — despertador: sin timeoutMs Kino espera 60 s por pedido;
+  // con la API de ShadeManga lenta la portada hacía DOS pedidos y
+  // superaba los 20 s que Kino tolera: pantalla muerta («screen didn't
+  // answer in 20000 ms», Registro del 28 nov 19:07-19:49) y cualquier
+  // sonda de Kino sobre el plugin, muerta con ella. 8 s por pedido:
+  // dos pedidos seguidos caben en el presupuesto de 20 s.
   const r = await kino.fetch(SM_BASE + ruta, {
     headers: {
       Accept: "application/json",
       Referer: SM_BASE + "/",
       "User-Agent": UA_ESCRITORIO,
     },
+    timeoutMs: 8000,
   });
   if (!r.ok) throw kino.error("network", "HTTP " + r.status, {
     userMessage: "No se pudo conectar con ShadeManga (HTTP " + r.status + "). Inténtalo de nuevo.",
@@ -4335,7 +4345,9 @@ async function mdJson(path) {
   // tocar: si el directo no sale, el mismo pedido viaja por el puente.
   let r = null;
   try {
-    r = await kino.fetch(MD_API + path, { headers: { Accept: "application/json" } });
+    // v0.4.103 — despertador (ver smGet); el directo negado falla
+    // rápido, el puente tiene su propio despertador de 14 s.
+    r = await kino.fetch(MD_API + path, { headers: { Accept: "application/json" }, timeoutMs: 8000 });
   } catch (eMd) {
     const puenteMd = "https://api-mangadex-org.translate.goog" + path +
       (path.indexOf("?") >= 0 ? "&" : "?") + "_x_tr_sl=es&_x_tr_tl=es&_x_tr_hl=es";
