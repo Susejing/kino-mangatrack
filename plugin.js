@@ -1096,7 +1096,7 @@
 // Las dos son aditivas: un Kino más antiguo lo ignora y sigue con la
 // tira vertical de siempre, sin queja ni rechazo.
 
-const VERSION = "0.4.109";
+const VERSION = "0.4.110";
 const BASE = "https://www.leercapitulo.co";   // base de los helpers de LeerCapitulo
 // Capítulos que se muestran a la vez en el detalle de una serie (una
 // "ventana"): el estado de una pantalla de Kino admite 64 KB y una
@@ -7211,10 +7211,31 @@ async function home18Tree() {
       if (!setJsonCache("riel:" + key, obj)) log("riel " + key + " sin guardar: almacén lleno");
     } catch (e) { log("riel " + key + " sin guardar: " + ((e && e.message) || e)); }
   };
+  // v0.4.110 — los rieles 18+ se guardan con mas:true donde la casa
+  // pagina de verdad (TMO /biblioteca?page=N, NN /search?page=N, los
+  // nozomi de hitomi por rangos, el /?page= de ExHentai): el «Ver más»
+  // se vuelve catálogo completo con «Cargar más del sitio». ExHentai
+  // no pagina sus populares (/popular es de una sola página): sus
+  // rieles de populares y catálogo van honestos, sin botón.
+  const mas18 = f18.id === "exhentai" ? false : true;
   if (populares.length) guardarRiel18("railPop18", { f: f18.id, tit: "Populares de " + f18.nombre,
-    titEn: "Popular on " + f18.nombre, items: populares, page: 1, mas: false, start: 0 });
+    titEn: "Popular on " + f18.nombre, items: populares, page: 1, mas: mas18, start: 0 });
   if (recientes.length) guardarRiel18("railRec18", { f: f18.id, tit: "Recientes de " + f18.nombre,
-    titEn: "Recent on " + f18.nombre, items: recientes, page: 1, mas: false, start: 0 });
+    titEn: "Recent on " + f18.nombre, items: recientes, page: 1, mas: true, start: 0 });
+  if (populares.length) guardarRiel18("railCat18", { f: f18.id, tit: "Catálogo completo · " + f18.nombre,
+    titEn: "Full catalog · " + f18.nombre, items: populares, page: 1, mas: mas18, start: 0 });
+  // v0.4.110 — la tarjeta «Catálogo completo» calcada de la del home
+  // normal: abre el catálogo completo de la fuente 18+ (riel railCat18).
+  const cat18 = populares.length ? [{ type: "Card", key: "catEntry18", flush: true,
+    onTap: { event: "verMas", arg: "railCat18" },
+    children: [
+      { type: "Text", text: "Catálogo completo · " + f18.nombre, textEn: "Full catalog · " + f18.nombre,
+        style: "h3", padding: 16 },
+      { type: "Text",
+        text: f18.id === "hitomi" ? "Lo popular de la semana, página a página." : "Explora el catálogo de la fuente, página a página.",
+        textEn: f18.id === "hitomi" ? "The week's popular, page by page." : "Browse the source catalog, page by page.",
+        style: "caption", color: "muted", padding: 16 },
+    ] }] : [];
   // El aviso honesto cuando la casa no abrió (sin galletas de ExHentai,
   // el muro de hitomi.la, una caída): su mensaje y el selector 18+ a
   // un toque para probar otra casa.
@@ -7265,6 +7286,7 @@ async function home18Tree() {
     .concat(aviso18)
     .concat(railOf("Populares de " + f18.nombre, "Popular on " + f18.nombre, populares, "railPop18", "p-"))
     .concat(railOf("Recientes de " + f18.nombre, "Recent on " + f18.nombre, recientes, "railRec18", "r-"))
+    .concat(cat18)
     .concat([{ type: "Card", key: "busca18", flush: true, onTap: { event: "goSearch" },
       children: [
         { type: "Text", text: "Buscar en " + f18.nombre + " (18+)", textEn: "Search on " + f18.nombre + " (18+)",
@@ -8866,7 +8888,24 @@ async function cargarRiel(key) {
   const page = (parseInt(r.page, 10) || 1) + 1;
   let nuevos = [];
   try {
-    if (key === "railPop") {
+    // v0.4.110 — los rieles 18+ también cargan más del sitio: cada casa
+    // con su paginación (TMO /biblioteca?page=N, NN /search?page=N,
+    // los nozomi de hitomi por rangos de 100, ExHentai /?page=N en sus
+    // recientes). Hitomi pide tandas de 12 (cada tarjeta cuesta una
+    // petición de galleries/<gid>.js: presupuesto consciente).
+    if (key === "railPop18" || key === "railRec18" || key === "railCat18") {
+      const f18 = fuente18PorId(r.f);
+      if (f18.id === "hitomi") {
+        const ids = await hnNozomi("popular", "week", page);
+        nuevos = await hnCardsDeGids(ids.slice(0, 12), 12);
+      } else if (f18.id === "tmohentai") {
+        nuevos = await thHome(page, key === "railRec18" ? "creation" : "likes_count");
+      } else if (f18.id === "nhentaito") {
+        nuevos = await nnLista(key === "railRec18" ? "newest" : "most-favorited", page);
+      } else {
+        nuevos = await exHome(key === "railRec18" ? "recientes" : "popular", page);
+      }
+    } else if (key === "railPop") {
       if (f.id === "mangadex") {
         nuevos = mdCards(await mdJson(mdQuery("order[followedCount]=desc", (page - 1) * 20, 20)), 20);
       } else if (f.id === "inmanga") {
