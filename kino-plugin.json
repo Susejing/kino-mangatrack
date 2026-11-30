@@ -3,7 +3,7 @@
   "name": "MangaTrack",
   "version": "0.4.105",
   "creator": "Susejing",
-  "description": "Lee mangas en español en tu TV o teléfono (LeerCapitulo, LectorXd, MangaDex, InManga, MangaOni, Mangas.in y ManhwaWeb) con el panel de capítulos al final de la lectura, la vinculación con AniList que busca en todas las fuentes a la vez (y en lote desde Mi AniList) y el riel de mangas relacionados en cada serie.",
+  "description": "Lee mangas en español en tu TV o teléfono (LeerCapitulo, LectorXd, MangaDex, InManga, MangaOni, Mangas.in y ManhwaWeb), con vinculación a AniList en lote y riel de relacionados.",
   "apiVersion": 19,
   "entry": "plugin.js",
   "hosts": [
@@ -149,7 +149,7 @@
       "label": "Galletas de ExHentai",
       "labelEn": "ExHentai cookies",
       "type": "password",
-      "hint": "Pega tu línea de galletas de exhentai.org: igneous=…; ipb_member_id=…; ipb_pass_hash=… (necesaria para leer ExHentai; Hitomi, TMOHentai y NHentai no la usan)."
+      "hint": "Tu línea de galletas de exhentai.org (igneous, ipb_member_id, ipb_pass_hash)."
     }
   ]
 }
