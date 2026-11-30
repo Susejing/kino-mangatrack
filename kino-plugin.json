@@ -1,7 +1,7 @@
 {
   "id": "mangatrack",
   "name": "MangaTrack",
-  "version": "0.4.105",
+  "version": "0.4.106",
   "creator": "Susejing",
   "description": "Lee mangas en español en tu TV o teléfono (LeerCapitulo, LectorXd, MangaDex, InManga, MangaOni, Mangas.in y ManhwaWeb), con vinculación a AniList en lote y riel de relacionados.",
   "apiVersion": 19,
@@ -63,8 +63,8 @@
     "atn.gold-usergeneratedcontent.net",
     "nhentai.to",
     "*.nhentai.to",
-    "tmohentai.com",
-    "www.tmohentai.com",
+    "tmohentai.app",
+    "www.tmohentai.app",
     "exhentai.org",
     "s.exhentai.org",
     "ehgt.org"

@@ -1096,7 +1096,7 @@
 // Las dos son aditivas: un Kino más antiguo lo ignora y sigue con la
 // tira vertical de siempre, sin queja ni rechazo.
 
-const VERSION = "0.4.105";
+const VERSION = "0.4.106";
 const BASE = "https://www.leercapitulo.co";   // base de los helpers de LeerCapitulo
 // Capítulos que se muestran a la vez en el detalle de una serie (una
 // "ventana"): el estado de una pantalla de Kino admite 64 KB y una
@@ -1144,7 +1144,7 @@ const FUENTES = [
 // largo en estas fuentes (el hentai no se marca en AniList).
 const FUENTES18 = [
   { id: "hitomi", nombre: "Hitomi", base: "https://hitomi.la" },
-  { id: "tmohentai", nombre: "TMOHentai", base: "https://tmohentai.com" },
+  { id: "tmohentai", nombre: "TMOHentai", base: "https://tmohentai.app" },
   { id: "nhentaito", nombre: "NHentai", base: "https://nhentai.to" },
   { id: "exhentai", nombre: "ExHentai", base: "https://exhentai.org" },
 ];
@@ -2560,7 +2560,10 @@ async function smImages(url) {
 // Receta de keiyoushi (TMOHentaiUnoriginal.kt): WordPress con tarjetas
 // a.manga-card, fichas md-* y lector .reader-img-wrap. La casa pide
 // 1 petición por segundo: cada pedido espera su turno con el reloj.
-const TH_BASE = "https://tmohentai.com";
+// v0.4.106 — el sitio migró de tmohentai.com a tmohentai.app (la
+// extensión keiyoushi lo movió en su versionCode 2; el .com ya no
+// resuelve DNS: «Unable to resolve host» en el teléfono del 29 nov).
+const TH_BASE = "https://tmohentai.app";
 let thUltimoPedido = 0;
 
 function thAbs(u) {
@@ -2725,16 +2728,25 @@ async function nnGet(ruta) {
 function nnCards(html, max) {
   const out = [];
   const seen = {};
-  const re = /<a[^>]*href="([^"]*\/g\/\d+\/[^"]*)"[^>]*>([\s\S]{20,3000}?)<\/a>/gi;
+  // v0.4.106 — en nhentai.to real el .caption del título es HERMANO del
+  // enlace (fuera de él, como en la receta GalleryAdults) y las
+  // miniaturas no traen alt: buscar el título SOLO dentro del <a>
+  // daba 0 tarjetas («NN tarjetas: 0» en el teléfono del 29 nov). Se
+  // mira la ventana tras el enlace hasta el siguiente <a> (el bloque
+  // de la tarjeta), que cubre el marcado con el caption dentro Y fuera.
+  const re = /<a[^>]*href="([^"]*\/g\/\d+\/[^"]*)"[^>]*>/gi;
   let m;
   while ((m = re.exec(html)) !== null && out.length < max) {
-    const b = m[2];
     const ruta = String(m[1]).replace(/^https?:\/\/[^/]+/i, "").replace(/[?#].*$/, "");
     if (!/^\/g\/\d+\/[0-9a-z]+\/?$/i.test(ruta)) continue;   // fuera enlaces patrocinados
-    const t = (b.match(/class="[^"]*caption[^"]*"[^>]*>([\s\S]*?)<\/div>/i)
-      || b.match(/<img[^>]*\balt="([^"]+)"/i) || ["", ""])[1] || "";
+    const desde = m.index + m[0].length;
+    let bloque = html.slice(desde, desde + 3000);
+    const sigA = bloque.search(/<a[\s>]/i);
+    if (sigA >= 0) bloque = bloque.slice(0, sigA);
+    const t = (bloque.match(/class="[^"]*caption[^"]*"[^>]*>([\s\S]*?)<\/div>/i)
+      || bloque.match(/<img[^>]*\balt="([^"]+)"/i) || ["", ""])[1] || "";
     const tit = clean(String(t).replace(/<[^>]*>/g, " "));
-    const img = (b.match(/<img[^>]*(?:data-src|src)="([^"]+)"/i) || ["", ""])[1] || "";
+    const img = (bloque.match(/<img[^>]*(?:data-src|src)="([^"]+)"/i) || ["", ""])[1] || "";
     if (!tit || seen[ruta]) continue;
     seen[ruta] = 1;
     out.push({ url: "/nn" + ruta, title: tit, poster: nnAbs(img), label: "+18" });
@@ -3422,7 +3434,7 @@ function imgHeadersDeUrl(u) {
     return { Referer: HN_REF, "User-Agent": UA_ESCRITORIO };
   if (s.indexOf("/nn/") === 0 || /(^|[./])nhentai[.]to([/:]|$)/i.test(s))
     return { Referer: NN_BASE + "/", "User-Agent": UA_ESCRITORIO };
-  if (s.indexOf("/th/") === 0 || /(^|[./])tmohentai[.]com([/:]|$)/i.test(s))
+  if (s.indexOf("/th/") === 0 || /(^|[./])tmohentai[.](com|app)([/:]|$)/i.test(s))
     return { Referer: TH_BASE + "/", "User-Agent": UA_MOVIL };
   if (s.indexOf("/ex/") === 0 || /(^|[./])exhentai[.]org([/:]|$)/i.test(s)
     || /(^|[./])ehgt[.]org([/:]|$)/i.test(s))
