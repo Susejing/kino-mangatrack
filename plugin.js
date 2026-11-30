@@ -1096,7 +1096,7 @@
 // Las dos son aditivas: un Kino más antiguo lo ignora y sigue con la
 // tira vertical de siempre, sin queja ni rechazo.
 
-const VERSION = "0.4.110";
+const VERSION = "0.4.111";
 const BASE = "https://www.leercapitulo.co";   // base de los helpers de LeerCapitulo
 // Capítulos que se muestran a la vez en el detalle de una serie (una
 // "ventana"): el estado de una pantalla de Kino admite 64 KB y una
@@ -2617,6 +2617,16 @@ function thCards(html, max) {
     out.push({ url: "/th" + ruta, title: tit, poster: thAbs(img), label: "+18" });
   }
   log("TH tarjetas: " + out.length);
+  if (out.length) {
+    // v0.4.111 — traza de portadas: el HOST real del que vienen (si no
+    // está declarado en el manifiesto, Kino no la dibuja).
+    const hosts = {};
+    for (const it of out) {
+      const mH = /^https?:\/\/([^/]+)/.exec(String(it.poster || ""));
+      if (mH) hosts[mH[1]] = 1;
+    }
+    log("TH portadas: " + Object.keys(hosts).join(","));
+  }
   if (!out.length) {
     // v0.4.108 — diagnóstico quirúrgico: si el marcado real usa
     // manga-card, enseño la ventana cruda alrededor de la primera (así
@@ -2681,6 +2691,19 @@ async function thSerie(url) {
     const num = mn ? mn[0] : String(caps.length + 1);
     caps.push({ num: num, title: txt || ("Capítulo " + num), url: "/th" + rutaC });
   }
+  // v0.4.111 — respaldo: enlaces /view_uploads/ sin depender de la
+  // clase del botón (por si el marcado renombró md-preview-read-btn o
+  // cambió comillas).
+  if (!caps.length) {
+    const reCaps2 = /<a[^>]*href=(["'])([^"']*\/view_uploads\/[^"']*)\1[^>]*>/gi;
+    let md;
+    while ((md = reCaps2.exec(html)) && caps.length < MAX_CAPS) {
+      const rutaC = String(md[2]).replace(/^https?:\/\/[^/]+/i, "").replace(/[?#].*$/, "");
+      if (vistos[rutaC]) continue;
+      vistos[rutaC] = 1;
+      caps.push({ num: String(caps.length + 1), title: "Capítulo " + (caps.length + 1), url: "/th" + rutaC });
+    }
+  }
   caps.sort((a, b) => (parseFloat(a.num) || 0) - (parseFloat(b.num) || 0));
   const meta = { title: titulo, poster: cov, overview: sin.slice(0, 600) };
   if (autor) meta.autor = autor;
@@ -2688,6 +2711,14 @@ async function thSerie(url) {
   if (estado) meta.estado = /complet/i.test(estado) ? "Completo" : "En curso";
   log("TH ficha: «" + titulo + "» con " + caps.length + " capítulos");
   if (!caps.length) {
+    // v0.4.111 — diagnóstico: qué llegó de verdad en la ficha.
+    const h = String(html || "");
+    const nV = (h.match(/view_uploads/g) || []).length;
+    const nB = (h.match(/md-preview-read-btn/g) || []).length;
+    const iT = h.indexOf("md-title");
+    log("TH ficha 0 caps: " + h.length + "b, view_uploads x" + nV + ", btn x" + nB
+      + (iT >= 0 ? ": " + h.slice(Math.max(0, iT - 100), iT + 500).replace(/\s+/g, " ")
+                 : ": " + h.replace(/\s+/g, " ").slice(0, 200)));
     return { meta: meta, chapters: [], aviso: "TMOHentai no trajo capítulos de esta serie: puede que la hayan retirado." };
   }
   return { meta: meta, chapters: caps.slice(0, TOPE_CAPS_SERIE) };
@@ -2698,17 +2729,39 @@ async function thImages(url) {
   const html = await thGet(String(url).replace(/^\/th/, ""));
   const out = [];
   const seen = {};
+  const empuja = (u) => {
+    const uu = thAbs(u);
+    if (!uu || uu.indexOf("data:") === 0 || seen[uu]) return;
+    seen[uu] = 1;
+    out.push(uu);
+  };
   const re = /<div[^>]*class="[^"]*reader-img-wrap[^"]*"[^>]*>([\s\S]{0,2000}?)<\/div>/gi;
   let m;
   while ((m = re.exec(html))) {
     const img = (m[1].match(/<img[^>]*>/i) || [""])[0];
-    const u = (img.match(/\b(?:data-src|data-original|src)="([^"]+)"/i) || ["", ""])[1] || "";
-    const uu = thAbs(u);
-    if (!uu || uu.indexOf("data:") === 0 || seen[uu]) continue;
-    seen[uu] = 1;
-    out.push(uu);
+    empuja((img.match(/\b(?:data-src|data-original|src)="([^"]+)"/i) || ["", ""])[1]);
+  }
+  if (!out.length) {
+    // v0.4.111 — respaldo: las imágenes de la zona #reader-wrap, sin
+    // depender de .reader-img-wrap (por si el marcado cambió).
+    const iW = html.indexOf("reader-wrap");
+    const zona = iW >= 0 ? html.slice(iW, iW + 400000) : html;
+    const reI = /<img[^>]*>/gi;
+    let mi;
+    while ((mi = reI.exec(zona))) {
+      const u = (mi[0].match(/\b(?:data-src|data-original|src)="([^"]+)"/i) || ["", ""])[1];
+      if (u && /\.(jpe?g|png|gif|webp)([?#]|$)/i.test(u)) empuja(u);
+    }
   }
   log("TH lector: " + out.length + " páginas");
+  if (!out.length) {
+    // v0.4.111 — diagnóstico: qué llegó de verdad en el lector.
+    const h = String(html || "");
+    const nW = (h.match(/reader-img-wrap/g) || []).length;
+    const nI = (h.match(/<img/g) || []).length;
+    log("TH lector 0 imgs: " + h.length + "b, reader-img-wrap x" + nW + ", img x" + nI
+      + ": " + h.replace(/\s+/g, " ").slice(0, 200));
+  }
   return out;
 }
 
@@ -2776,6 +2829,15 @@ function nnCards(html, max) {
     out.push({ url: "/nn" + ruta, title: tit, poster: nnAbs(img), label: "+18" });
   }
   log("NN tarjetas: " + out.length);
+  if (out.length) {
+    // v0.4.111 — traza de portadas: el HOST real del que vienen.
+    const hosts = {};
+    for (const it of out) {
+      const mH = /^https?:\/\/([^/]+)/.exec(String(it.poster || ""));
+      if (mH) hosts[mH[1]] = 1;
+    }
+    log("NN portadas: " + Object.keys(hosts).join(","));
+  }
   if (!out.length) {
     // v0.4.108 — diagnóstico quirúrgico: ventana cruda alrededor de la
     // primera /g/ (el HTML EXACTO que trajo el teléfono).
@@ -3094,15 +3156,46 @@ async function hnGgCargar() {
     userMessage: "Hitomi no entregó su mapa de servidores (HTTP " + r.status + ").",
   });
   const txt = await r.text();
+  // v0.4.111 — traza del teléfono: qué llegó de verdad (HTML de un
+  // desafío, otra cosa, o el switch nuevo).
+  log("HN gg.js: " + String(txt).length + "b: " + String(txt).replace(/\s+/g, " ").slice(0, 100));
+  // El gg.js de hoy ya no es el objeto antiguo {b, m, s}: es un switch
+  // con «var o = N», «case N:» y «b: '1/'» (así lo parsea el puerto
+  // Python fa0311/hitomi-cloud, SIN eval). Plan A: eval si el sandbox
+  // lo permite; plan B: parser propio por regex (el sandbox de Kino
+  // puede bloquear new Function, y puede que ya no exista gg.s).
   let gg = null;
-  try { gg = new Function(txt + "; return gg;")(); } catch (e) { gg = null; }
-  if (!gg || gg.b === undefined || !gg.m || !gg.s) {
-    throw kino.error("network", "gg.js ilegible", {
+  try { gg = new Function(String(txt) + "\n;return (typeof gg !== 'undefined' && gg && typeof gg.m === 'function') ? gg : null;")(); } catch (e) { gg = null; }
+  const hnSDe = function (h) {
+    const m2 = /(..)(.)$/.exec(String(h));
+    return m2 ? String(parseInt(m2[2] + m2[1], 16)) : "0";
+  };
+  if (gg && gg.b !== undefined && typeof gg.m === "function") {
+    hnGg = { b: String(gg.b), m: gg.m, s: (typeof gg.s === "function") ? gg.s : hnSDe };
+    return hnGg;
+  }
+  const bM = String(txt).match(/b\s*[:=]\s*['"]([0-9]+)\/['"]/);
+  const oM = String(txt).match(/var\s+o\s*=\s*([0-9]+)\s*;/);
+  const o2M = String(txt).match(/o\s*=\s*([0-9]+)\s*;\s*break\s*;/);
+  const casos = [];
+  const reC = /case\s+([0-9]+)\s*:/g;
+  let mc;
+  while ((mc = reC.exec(txt)) !== null) casos.push(mc[1]);
+  if (!bM || !oM) {
+    throw kino.error("network", "gg.js ilegible (" + String(txt).length + "b)", {
       userMessage: "Hitomi cambió su mapa de servidores: inténtalo más tarde.",
     });
   }
-  hnGg = gg;
-  return gg;
+  const oN = parseInt(oM[1], 10);
+  const o2N = o2M ? parseInt(o2M[1], 10) : oN;
+  const conjunto = {};
+  for (let i = 0; i < casos.length; i++) conjunto[casos[i]] = 1;
+  hnGg = {
+    b: bM[1] + "/",
+    m: function (g) { return conjunto[String(g)] ? o2N : oN; },
+    s: hnSDe,
+  };
+  return hnGg;
 }
 
 // Las páginas: avif (o webp) del CDN con el subdominio que dicta gg.js
