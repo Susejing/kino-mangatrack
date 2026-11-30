@@ -1096,7 +1096,7 @@
 // Las dos son aditivas: un Kino más antiguo lo ignora y sigue con la
 // tira vertical de siempre, sin queja ni rechazo.
 
-const VERSION = "0.4.106";
+const VERSION = "0.4.107";
 const BASE = "https://www.leercapitulo.co";   // base de los helpers de LeerCapitulo
 // Capítulos que se muestran a la vez en el detalle de una serie (una
 // "ventana"): el estado de una pantalla de Kino admite 64 KB y una
@@ -2590,7 +2590,9 @@ async function thGet(ruta) {
   if (!r.ok) throw kino.error("network", "HTTP " + r.status, {
     userMessage: "No se pudo conectar con TMOHentai (HTTP " + r.status + "). Inténtalo de nuevo.",
   });
-  return await r.text();
+  const thTxt = await r.text();
+  log("TH GET " + ruta.slice(0, 60) + " → " + r.status + ", " + thTxt.length + "b");
+  return thTxt;
 }
 
 // Tarjetas de la biblioteca: a.manga-card[href*=/library/] con su
@@ -2612,6 +2614,11 @@ function thCards(html, max) {
     out.push({ url: "/th" + ruta, title: tit, poster: thAbs(img), label: "+18" });
   }
   log("TH tarjetas: " + out.length);
+  if (!out.length) {
+    // v0.4.107 — diagnóstico del teléfono: ¿qué llegó de verdad?
+    const h = String(html || "");
+    log("TH html: " + h.length + "b: " + h.replace(/\s+/g, " ").slice(0, 300));
+  }
   return out;
 }
 
@@ -2722,7 +2729,9 @@ async function nnGet(ruta) {
   if (!r.ok) throw kino.error("network", "HTTP " + r.status, {
     userMessage: "No se pudo conectar con NHentai (HTTP " + r.status + "). Inténtalo de nuevo.",
   });
-  return await r.text();
+  const nnTxt = await r.text();
+  log("NN GET " + ruta.slice(0, 60) + " → " + r.status + ", " + nnTxt.length + "b");
+  return nnTxt;
 }
 
 function nnCards(html, max) {
@@ -2752,6 +2761,11 @@ function nnCards(html, max) {
     out.push({ url: "/nn" + ruta, title: tit, poster: nnAbs(img), label: "+18" });
   }
   log("NN tarjetas: " + out.length);
+  if (!out.length) {
+    // v0.4.107 — diagnóstico del teléfono: ¿qué llegó de verdad?
+    const h = String(html || "");
+    log("NN html: " + h.length + "b: " + h.replace(/\s+/g, " ").slice(0, 300));
+  }
   return out;
 }
 
