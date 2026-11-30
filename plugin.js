@@ -1096,7 +1096,7 @@
 // Las dos son aditivas: un Kino más antiguo lo ignora y sigue con la
 // tira vertical de siempre, sin queja ni rechazo.
 
-const VERSION = "0.4.108";
+const VERSION = "0.4.109";
 const BASE = "https://www.leercapitulo.co";   // base de los helpers de LeerCapitulo
 // Capítulos que se muestran a la vez en el detalle de una serie (una
 // "ventana"): el estado de una pantalla de Kino admite 64 KB y una
@@ -12620,4 +12620,3 @@ async function cargarSerie(url, conRuta) {
 
 
 
-module.exports = { screen, screenEvent, action, job, VERSION, FUENTES, FUENTES18, fuentePorId, fuente18PorId, fuenteActiva, fuente18Activa, fuenteVista, fuenteDeUrl, modo18On, homeTree, home18Tree, fuentesTree, fuentes18Tree, railOf, cargarSerie, abrirCapitulo, avisarAnitrack, vigiaUnUrl, hnNozomi, hnCardsDeGids, hnBuscar, hnSerie, hnImages, thHome, thBuscar, thSerie, thImages, nnLista, nnBuscar, nnSerie, nnImages, exHome, exBuscar, exSerie, exImages, setJson, imgHeadersDeUrl, purgaCaches, sha256H, b64Bytes };
