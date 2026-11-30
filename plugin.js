@@ -1096,7 +1096,7 @@
 // Las dos son aditivas: un Kino más antiguo lo ignora y sigue con la
 // tira vertical de siempre, sin queja ni rechazo.
 
-const VERSION = "0.4.107";
+const VERSION = "0.4.108";
 const BASE = "https://www.leercapitulo.co";   // base de los helpers de LeerCapitulo
 // Capítulos que se muestran a la vez en el detalle de una serie (una
 // "ventana"): el estado de una pantalla de Kino admite 64 KB y una
@@ -2600,11 +2600,14 @@ async function thGet(ruta) {
 function thCards(html, max) {
   const out = [];
   const seen = {};
-  const re = /<a[^>]*href="([^"]*\/library\/[^"]*)"[^>]*>([\s\S]{20,3000}?)<\/a>/gi;
+  // v0.4.108 — la biblioteca real pesa 680KB, cada tarjeta puede traer
+  // kilobytes de atributos y SVG: ventana de 20 a 20000 (antes 3000) y
+  // comillas simples o dobles en el href.
+  const re = /<a[^>]*href=(["'])([^"']*\/library\/[^"']*)\1[^>]*>([\s\S]{10,20000}?)<\/a>/gi;
   let m;
   while ((m = re.exec(html)) !== null && out.length < max) {
-    const b = m[2];
-    const ruta = String(m[1]).replace(/^https?:\/\/[^/]+/i, "").replace(/[?#].*$/, "");
+    const b = m[3];
+    const ruta = String(m[2]).replace(/^https?:\/\/[^/]+/i, "").replace(/[?#].*$/, "");
     const t = (b.match(/<h3[^>]*class="[^"]*manga-card__title[^"]*"[^>]*>([\s\S]*?)<\/h3>/i)
       || b.match(/<img[^>]*\btitle="([^"]+)"/i) || ["", ""])[1] || "";
     const tit = clean(String(t).replace(/<[^>]*>/g, " "));
@@ -2615,9 +2618,16 @@ function thCards(html, max) {
   }
   log("TH tarjetas: " + out.length);
   if (!out.length) {
-    // v0.4.107 — diagnóstico del teléfono: ¿qué llegó de verdad?
+    // v0.4.108 — diagnóstico quirúrgico: si el marcado real usa
+    // manga-card, enseño la ventana cruda alrededor de la primera (así
+    // se ve el HTML EXACTO que trajo el teléfono, no una reconstrucción).
     const h = String(html || "");
-    log("TH html: " + h.length + "b: " + h.replace(/\s+/g, " ").slice(0, 300));
+    const i = h.indexOf("manga-card");
+    const nC = (h.match(/manga-card/g) || []).length;
+    const nL = (h.match(/\/library\//g) || []).length;
+    log("TH html: " + h.length + "b, manga-card x" + nC + ", /library/ x" + nL
+      + (i >= 0 ? ": " + h.slice(Math.max(0, i - 150), i + 650).replace(/\s+/g, " ")
+               : ": " + h.replace(/\s+/g, " ").slice(0, 300)));
   }
   return out;
 }
@@ -2747,7 +2757,12 @@ function nnCards(html, max) {
   let m;
   while ((m = re.exec(html)) !== null && out.length < max) {
     const ruta = String(m[1]).replace(/^https?:\/\/[^/]+/i, "").replace(/[?#].*$/, "");
-    if (!/^\/g\/\d+\/[0-9a-z]+\/?$/i.test(ruta)) continue;   // fuera enlaces patrocinados
+    // v0.4.108 — el nhentai.to REAL (confirmado contra el marcado vivo)
+    // enlaza las galerías SIN token: /g/532611/. La prueba anterior exigía
+    // /g/ID/token/ y rechazaba TODOS los enlaces («NN tarjetas: 0» en el
+    // teléfono). Token opcional, pero si hay segunda parte no puede ser
+    // solo dígitos (eso sería /g/ID/página/ de la ficha).
+    if (!/^\/g\/\d+(?:\/[0-9a-z-]*[a-z][0-9a-z-]*)?\/?$/i.test(ruta)) continue;   // fuera enlaces patrocinados y de página
     const desde = m.index + m[0].length;
     let bloque = html.slice(desde, desde + 3000);
     const sigA = bloque.search(/<a[\s>]/i);
@@ -2762,9 +2777,14 @@ function nnCards(html, max) {
   }
   log("NN tarjetas: " + out.length);
   if (!out.length) {
-    // v0.4.107 — diagnóstico del teléfono: ¿qué llegó de verdad?
+    // v0.4.108 — diagnóstico quirúrgico: ventana cruda alrededor de la
+    // primera /g/ (el HTML EXACTO que trajo el teléfono).
     const h = String(html || "");
-    log("NN html: " + h.length + "b: " + h.replace(/\s+/g, " ").slice(0, 300));
+    const i = h.indexOf("/g/");
+    const nG = (h.match(/\/g\/\d+/g) || []).length;
+    log("NN html: " + h.length + "b, /g/ x" + nG
+      + (i >= 0 ? ": " + h.slice(Math.max(0, i - 150), i + 650).replace(/\s+/g, " ")
+                : ": " + h.replace(/\s+/g, " ").slice(0, 300)));
   }
   return out;
 }
@@ -2787,7 +2807,13 @@ async function nnSerie(url) {
   const titulo = clean(((((html.match(/<h1[^>]*>([\s\S]*?)<\/h1>/i)
     || html.match(/property="og:title"[^>]*content="([^"]+)"/i)) || ["", ""])[1]) || "").replace(/<[^>]*>/g, " "));
   const tagImg = (html.match(/<div[^>]*id="cover"[^>]*>([\s\S]{0,800}?)<\/div>/i) || ["", ""])[1] || "";
-  const cov = nnAbs((tagImg.match(/<img[^>]*(?:data-src|src)="([^"]+)"/i) || ["", ""])[1] || "");
+  let cov = nnAbs((tagImg.match(/<img[^>]*(?:data-src|src)="([^"]+)"/i) || ["", ""])[1] || "");
+  if (!cov) {
+    // v0.4.108 — respaldo del marcado real: la primera imagen cuyo src
+    // apunta a un /cover. del CDN (supercdn.site/galleries/GID/cover.jpg).
+    const mc2 = html.match(/<img[^>]*src="([^"]*\/cover\.[a-z0-9]+)"/i) || ["", ""];
+    cov = nnAbs(mc2[1] || "");
+  }
   const generos = [];
   const reTags = /<a[^>]*class="[^"]*tag[^"]*"[^>]*>\s*(?:<span[^>]*class="[^"]*before[^"]*"[^>]*>[^<]*<\/span>)?\s*<span[^>]*class="[^"]*name[^"]*"[^>]*>([^<]+)<\/span>/gi;
   let mt;
@@ -2795,8 +2821,9 @@ async function nnSerie(url) {
     const g = clean(mt[1]);
     if (g && !/^\d+(,\d+)*\s*pages$/i.test(g)) generos.push(g);
   }
-  const mp = html.match(/([\d,]+)\s*Pages/i);
-  const nPags = mp ? parseInt(mp[1].replace(/,/g, ""), 10) || 1 : 1;
+  // v0.4.108 — el nhentai.to real dice «Pages: 110» (antes: «110 Pages»).
+  const mp = html.match(/([\d,]+)\s*Pages/i) || html.match(/Pages:\s*(?:<a[^>]*>)?\s*([\d,]+)/i);
+  const nPags = mp ? parseInt(String(mp[1] || "").replace(/,/g, ""), 10) || 1 : 1;
   const meta = { title: titulo, poster: cov, overview: "" };
   if (generos.length) meta.generos = generosLimpia(generos);
   const caps = [{ num: "1", title: "Leer", url: "/nn" + ruta }];
@@ -2804,24 +2831,36 @@ async function nnSerie(url) {
   return { meta: meta, chapters: caps };
 }
 
-// Lector: las miniaturas del pie de la ficha (#thumbnail-container
-// .thumb-container) con la «t» final quitada → la imagen completa.
+// Lector: la tira de miniaturas de la ficha. v0.4.108 — marcado real
+// confirmado: cada miniatura vive en un <a href="/g/ID/N/"><img
+// src=".../galleries/GID/Nt.jpg"></a> (con o sin div thumb-container
+// alrededor); se quita la «t» final → la imagen completa. Respaldo: el
+// contenedor #thumbnail-container .thumb-container del clon clásico.
 async function nnImages(url) {
   const ruta = String(url).replace(/^\/nn/, "").replace(/\/$/, "");
   const html = await nnGet(ruta + "/");
   const out = [];
   const seen = {};
-  const re = /<div[^>]*class="[^"]*thumb-container[^"]*"[^>]*>([\s\S]{0,1200}?)<\/div>/gi;
-  let m;
-  while ((m = re.exec(html))) {
-    const img = (m[1].match(/<img[^>]*>/i) || [""])[0];
-    const u = (img.match(/\b(?:data-src|src)="([^"]+)"/i) || ["", ""])[1] || "";
-    if (!u) continue;
-    const full = u.replace(/(\d)t\.(jpe?g|png|gif|webp)/i, "$1.$2");
+  const empuja = (u) => {
+    const s = String(u || "");
+    // v0.4.108 — la portada viaja envuelta en un ancla a /g/ID/1/ (marcado
+    // real): sin este filtro colaría cover.jpg como «página 1».
+    if (!s || /\/cover\.[a-z0-9]+$/i.test(s)) return;
+    const full = s.replace(/(\d)t\.(jpe?g|png|gif|webp)/i, "$1.$2");
     const uu = nnAbs(full);
-    if (!uu || uu.indexOf("data:") === 0 || seen[uu]) continue;
+    if (!uu || uu.indexOf("data:") === 0 || seen[uu]) return;
     seen[uu] = 1;
     out.push(uu);
+  };
+  const reA = /<a[^>]*href="[^"]*\/g\/\d+\/(\d+)\/?"[^>]*>\s*<img[^>]*>/gi;
+  let m;
+  while ((m = reA.exec(html))) empuja((m[0].match(/\b(?:data-src|src)="([^"]+)"/i) || ["", ""])[1]);
+  if (!out.length) {
+    const re = /<div[^>]*class="[^"]*thumb-container[^"]*"[^>]*>([\s\S]{0,1200}?)<\/div>/gi;
+    while ((m = re.exec(html))) {
+      const img = (m[1].match(/<img[^>]*>/i) || [""])[0];
+      empuja((img.match(/\b(?:data-src|src)="([^"]+)"/i) || ["", ""])[1]);
+    }
   }
   log("NN lector: " + out.length + " páginas");
   return out;
@@ -3446,7 +3485,10 @@ function imgHeadersDeUrl(u) {
   if (s.indexOf("/hn/") === 0 || /(^|[./])gold-usergeneratedcontent[.]net([/:]|$)/i.test(s)
     || /(^|[./])hitomi[.]la([/:]|$)/i.test(s))
     return { Referer: HN_REF, "User-Agent": UA_ESCRITORIO };
-  if (s.indexOf("/nn/") === 0 || /(^|[./])nhentai[.]to([/:]|$)/i.test(s))
+  // v0.4.108 — nhentai.to sirve portadas y páginas en supercdn.site:
+  // misma presentación de la casa (por si el CDN mira el Referer).
+  if (s.indexOf("/nn/") === 0 || /(^|[./])nhentai[.]to([/:]|$)/i.test(s)
+    || /(^|[./])supercdn[.]site([/:]|$)/i.test(s))
     return { Referer: NN_BASE + "/", "User-Agent": UA_ESCRITORIO };
   if (s.indexOf("/th/") === 0 || /(^|[./])tmohentai[.](com|app)([/:]|$)/i.test(s))
     return { Referer: TH_BASE + "/", "User-Agent": UA_MOVIL };
@@ -12578,3 +12620,4 @@ async function cargarSerie(url, conRuta) {
 
 
 
+module.exports = { screen, screenEvent, action, job, VERSION, FUENTES, FUENTES18, fuentePorId, fuente18PorId, fuenteActiva, fuente18Activa, fuenteVista, fuenteDeUrl, modo18On, homeTree, home18Tree, fuentesTree, fuentes18Tree, railOf, cargarSerie, abrirCapitulo, avisarAnitrack, vigiaUnUrl, hnNozomi, hnCardsDeGids, hnBuscar, hnSerie, hnImages, thHome, thBuscar, thSerie, thImages, nnLista, nnBuscar, nnSerie, nnImages, exHome, exBuscar, exSerie, exImages, setJson, imgHeadersDeUrl, purgaCaches, sha256H, b64Bytes };
