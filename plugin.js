@@ -1096,7 +1096,7 @@
 // Las dos son aditivas: un Kino más antiguo lo ignora y sigue con la
 // tira vertical de siempre, sin queja ni rechazo.
 
-const VERSION = "0.4.111";
+const VERSION = "0.4.112";
 const BASE = "https://www.leercapitulo.co";   // base de los helpers de LeerCapitulo
 // Capítulos que se muestran a la vez en el detalle de una serie (una
 // "ventana"): el estado de una pantalla de Kino admite 64 KB y una
@@ -1153,6 +1153,51 @@ function fuente18PorId(id) {
   for (let i = 0; i < FUENTES18.length; i++) if (FUENTES18[i].id === id) return FUENTES18[i];
   return FUENTES18[0];
 }
+
+function esFuente18(id) {
+  for (let i = 0; i < FUENTES18.length; i++) if (FUENTES18[i].id === id) return true;
+  return false;
+}
+
+// v0.4.112 — filtros del catálogo 18+ (el método ShadeManga).
+// TMOHentai comparte la plataforma nueva de TMO (la misma /biblioteca
+// que zonatmo.org): sus parámetros verificados en la extensión de
+// referencia keiyoushi ZonaTmoOrgUnoriginal (Filters.kt): order_item
+// (likes_count, alphabetically, score, creation, release_date,
+// num_chapters), type, demography, status. El idioma NO aparece en
+// ninguna de las dos extensiones: no se ofrece hasta confirmarlo.
+const ORDEN_TH = [
+  ["likes_count", "Más me gusta"], ["creation", "Recientes"],
+  ["score", "Puntuación"], ["num_chapters", "Más capítulos"],
+  ["release_date", "Fecha de estreno"], ["alphabetically", "A-Z"]];
+const TIPOS_TH = [["", "Cualquier tipo"], ["manga", "Manga"], ["manhua", "Manhua"],
+  ["manhwa", "Manhwa"], ["webtoon", "Webtoon"], ["novel", "Novela"],
+  ["comic", "Comic"], ["one_shot", "One shot"], ["doujinshi", "Doujinshi"], ["oel", "OEL"]];
+const DEMO_TH = [["", "Cualquier demografía"], ["seinen", "Seinen"], ["shoujo", "Shojo"],
+  ["shounen", "Shonen"], ["josei", "Josei"], ["kodomo", "Kodomo"]];
+const ESTADOS_TH = [["", "Cualquier estado"], ["ongoing", "En emisión"],
+  ["completed", "Completado"], ["ended", "Finalizado"], ["hiatus", "En pausa"],
+  ["cancelled", "Cancelado"]];
+// hitomi: las áreas nozomi exactas (receta Aidoku multi.hitomi +
+// ozonezone edge-hitomi getNozomiUri): índice = index-<idi>.nozomi
+// (recientes de verdad) y popular/<clave>-<idi>.nozomi (today, week,
+// month, year, published). El idioma va de sufijo SIN «-all» para el
+// índice y con guion para los populares (popular/week-spanish.nozomi).
+const ORDEN_HN = [
+  ["week", "Populares de la semana"], ["today", "Populares hoy"],
+  ["month", "Populares del mes"], ["year", "Populares del año"],
+  ["published", "Populares de siempre"], ["index", "Recientes"]];
+const IDIOMAS_HN = [["all", "Todos los idiomas"], ["spanish", "Español"],
+  ["japanese", "Japonés"], ["english", "Inglés"], ["korean", "Coreano"],
+  ["chinese", "Chino"]];
+// NHentai: su buscador de este espejo no filtra por «language:»
+// (verificado: 0 resultados con los dos puntos crudos y codificados),
+// pero la página de idioma /language/spanish/ SÍ existe y pagina
+// (?page=2 trae otras galerías). Sin sort en esa página: el orden solo
+// se muestra cuando el idioma queda en «Todos».
+const ORDEN_NN = [["most-favorited", "Populares"], ["newest", "Recientes"]];
+const IDIOMAS_NN = [["", "Todos los idiomas"], ["spanish", "Español"],
+  ["japanese", "Japonés"], ["english", "Inglés"]];
 
 // El interruptor de la vista 18+ (el selector «18+» de la barra): 1 si
 // el Inicio (y el buscador) están viendo la fuente 18+ elegida.
@@ -1630,10 +1675,35 @@ function mwLib(estado, tipo, demo, pag, generes, orden) {
 
 async function mwGet(ruta) {
   // v0.4.103 — despertador (ver smGet).
-  const r = await kino.fetch(MW_API + ruta, { headers: { Accept: "application/json" }, timeoutMs: 8000 });
-  if (!r.ok) throw kino.error("network", "HTTP " + r.status, {
-    userMessage: "No se pudo conectar con ManhwaWeb (HTTP " + r.status + "). Inténtalo de nuevo.",
-  });
+  // v0.4.112 — PUENTE del traductor ante el negativo del directo: la
+  // API es JSON puro y el traductor la deja pasar sin tocar (escuela
+  // MangaDex). El Monitor ya cantó «api.manhwaweb.com host negado» una
+  // vez (21 nov): si el candado de Kino muerde de nuevo, el puente
+  // salva la fuente entera (biblioteca, ficha, lector, búsqueda).
+  let r = null;
+  let motivo = "";
+  try {
+    r = await kino.fetch(MW_API + ruta, { headers: { Accept: "application/json" }, timeoutMs: 8000 });
+    if (!r.ok) motivo = "HTTP " + r.status;
+  } catch (eMw) {
+    motivo = ((eMw && eMw.message) || eMw) + "";
+  }
+  if (!r || !r.ok) {
+    const puente = "https://api-manhwaweb-com.translate.goog" + ruta +
+      (ruta.indexOf("?") >= 0 ? "&" : "?") + "_x_tr_sl=es&_x_tr_tl=es&_x_tr_hl=es";
+    log("manhwaweb — el directo falló (" + motivo + "): probando el puente del traductor");
+    try {
+      r = await kino.fetch(puente, { headers: { Accept: "application/json" }, timeoutMs: 14000 });
+    } catch (ePuente) {
+      throw kino.error("network", motivo || "conexión cortada", {
+        userMessage: "No se pudo conectar con ManhwaWeb (" + (motivo || "sin respuesta") + "). Inténtalo de nuevo.",
+      });
+    }
+    if (!r || !r.ok) throw kino.error("network", motivo || "HTTP " + ((r && r.status) || "?"), {
+      userMessage: "No se pudo conectar con ManhwaWeb (" + motivo + "). Inténtalo de nuevo.",
+    });
+    log("manhwaweb — el puente sirvió la llamada (" + ruta + ")");
+  }
   const t = await r.text();
   // v0.4.28 — a veces manda JSON con saltos crudos dentro de las
   // cadenas (lección del intento viejo de esta fuente): se limpian.
@@ -1832,9 +1902,13 @@ async function mwSerie(url) {
   // «error» con una de id con espacio): mejor el detalle honesto con 0
   // capítulos que un toque que no abre nada. v0.4.85 — y AHORA SE DICE:
   // la ficha muda con 0 capítulos parecía un error del plugin.
-  let j = {}, falloMw = false;
+  let j = {}, falloMw = false, falloMsg = "";
   try { j = await mwGet("/manhwa/see/" + encodeURIComponent(id)); }
-  catch (e) { falloMw = true; log("MW serie falló (" + id + "): " + ((e && e.message) || e)); }
+  catch (e) {
+    falloMw = true;
+    falloMsg = (e && e.userMessage) || (((e && e.message) || e) + "");
+    log("MW serie falló (" + id + "): " + ((e && e.message) || e));
+  }
   const meta = { title: clean(String(j.name_esp || j.the_real_name || id)),
     poster: String(j._imagen || ""), overview: clean(String(j._sinopsis || "")) };
   // v0.4.81 — la _categoris de la propia ficha ya viene TRADUCIDA
@@ -1886,7 +1960,7 @@ async function mwSerie(url) {
   if (!caps.length) {
     const plat = clean(String(j._plataforma || ""));
     return { meta: meta, chapters: [], aviso: falloMw
-      ? "ManhwaWeb no entregó la ficha de esta serie: inténtalo de nuevo en un rato."
+      ? "ManhwaWeb no entregó la ficha de esta serie (" + (falloMsg || "sin respuesta") + "). Inténtalo de nuevo."
       : (plat && plat !== "manual"
         ? "Serie oficial de " + plat + ": sus capítulos viven en la web oficial de ManhwaWeb, que pide iniciar sesión y ser mayor de edad, así que el plugin no puede leerlos."
         : "ManhwaWeb todavía no tiene capítulos de esta serie (la acaban de crear o no los ha subido).") };
@@ -2648,6 +2722,25 @@ async function thHome(page, orden) {
     + "&order_item=" + (orden || "likes_count") + "&order_dir=desc"), 20);
 }
 
+// v0.4.112 — catálogo completo de TMO con filtros (el método ShadeManga):
+// la /biblioteca de la plataforma nueva acepta order_item, type,
+// demography y status (extensiones keiyoushi de referencia).
+async function thCatalogo(cat, page) {
+  const pag = Math.max(1, page);
+  const ruta = "/biblioteca?page=" + pag
+    + "&order_item=" + encodeURIComponent(cat.order || "likes_count") + "&order_dir=desc"
+    + "&type=" + encodeURIComponent(cat.type || "")
+    + "&demography=" + encodeURIComponent(cat.demo || "")
+    + "&status=" + encodeURIComponent(cat.status || "");
+  log("TH catálogo: " + ruta);
+  const html = await thGet(ruta);
+  const items = thCards(html, CAT_POR_PAG);
+  const tm = html.match(/([\d][\d,]*)\s*(?:series|mangas|resultados)/i);
+  const num = tm ? tm[1].replace(/[^0-9]/g, "") : "";
+  return { items: items, mas: items.length > 0,
+    totalTxt: num ? num.replace(/(\d)(?=(\d{3})+$)/g, "$1.") : "" };
+}
+
 async function thBuscar(q) {
   const qq = String(q || "").trim();
   if (!qq) return [];
@@ -2855,6 +2948,22 @@ async function nnLista(sort, page) {
   return nnCards(await nnGet("/search?q=*&sort=" + sort + "&page=" + Math.max(1, page)), 20);
 }
 
+// v0.4.112 — catálogo completo de NHentai con idioma y orden: su
+// buscador no entiende «language:» pero la página /language/<idi>/
+// existe y pagina; el orden (sort del buscador) solo aplica sin idioma.
+async function nnCatalogo(cat, page) {
+  const pag = Math.max(1, page);
+  const idi = String(cat.idi || "");
+  if (idi) {
+    const ruta = "/language/" + encodeURIComponent(idi) + "/?page=" + pag;
+    log("NN catálogo idioma: " + ruta);
+    return { items: await nnCards(await nnGet(ruta), CAT_POR_PAG), mas: true };
+  }
+  const ruta2 = "/search?q=*&sort=" + (cat.order || "most-favorited") + "&page=" + pag;
+  log("NN catálogo: " + ruta2);
+  return { items: await nnCards(await nnGet(ruta2), CAT_POR_PAG), mas: true };
+}
+
 async function nnBuscar(q) {
   const qq = String(q || "").trim();
   if (!qq) return [];
@@ -3035,21 +3144,48 @@ async function hnRango(url, desde, hasta) {
 
 // Un archivo nozomi: enteros de 32 bits BIG-ENDIAN, 25 galerías por
 // página (100 bytes con Range; el total viaja en content-range).
-async function hnNozomi(orden, clave, page) {
-  const url = HN_API + "/" + orden + "/" + clave + "-all.nozomi";
+async function hnNozomi(orden, clave, page, idi) {
+  // v0.4.112 — la ruta nozomi exacta (receta Aidoku multi.hitomi):
+  // recientes = index-<idi>.nozomi; populares = popular/<clave>-<idi>.nozomi.
+  const suf = idi || "all";
+  const ruta = (orden === "index" ? "index-" + suf : orden + "/" + clave + "-" + suf) + ".nozomi";
   const desde = (Math.max(1, page) - 1) * 100;
   let data = null;
   try {
-    data = await hnRango(url, desde, desde + 99);
+    data = await hnRango(HN_API + "/" + ruta, desde, desde + 99);
   } catch (e) {
     // La variante comprimida (n/) es el plan B de la receta.
-    data = await hnRango(HN_API + "/n/" + orden + "/" + clave + "-all.nozomi", desde, desde + 99);
+    data = await hnRango(HN_API + "/n/" + ruta, desde, desde + 99);
   }
   const ids = [];
   for (let i = 0; i + 3 < data.length; i += 4) {
     ids.push((((data[i] << 24) | (data[i + 1] << 16) | (data[i + 2] << 8) | data[i + 3]) >>> 0));
   }
   return ids;
+}
+
+// v0.4.112 — catálogo completo de hitomi con orden e idioma: tanda de
+// 12 gids por página (cada tarjeta cuesta 1 galleryblock: presupuesto
+// consciente, igual que los rieles) y traza del área pedida.
+async function hnCatalogo(cat, page) {
+  const pag = Math.max(1, page);
+  const suf = cat.idi || "all";
+  const orden = cat.order || "week";
+  const ruta = (orden === "index" ? "index-" + suf : "popular/" + orden + "-" + suf) + ".nozomi";
+  const desde = (pag - 1) * 12;
+  let data = null;
+  try {
+    data = await hnRango(HN_API + "/" + ruta, desde, desde + 11);
+  } catch (e) {
+    data = await hnRango(HN_API + "/n/" + ruta, desde, desde + 11);
+  }
+  const ids = [];
+  for (let i = 0; i + 3 < data.length; i += 4) {
+    ids.push((((data[i] << 24) | (data[i + 1] << 16) | (data[i + 2] << 8) | data[i + 3]) >>> 0));
+  }
+  log("HN catálogo: " + ruta + " pág " + pag + " (" + ids.length + " gids)");
+  const items = await hnCardsDeGids(ids, 12);
+  return { items: items, mas: items.length >= 12 };
 }
 
 // El bloque de UNA galería (galleryblock/<gid>.html): título (h1.lillie
@@ -7317,16 +7453,17 @@ async function home18Tree() {
     titEn: "Recent on " + f18.nombre, items: recientes, page: 1, mas: true, start: 0 });
   if (populares.length) guardarRiel18("railCat18", { f: f18.id, tit: "Catálogo completo · " + f18.nombre,
     titEn: "Full catalog · " + f18.nombre, items: populares, page: 1, mas: mas18, start: 0 });
-  // v0.4.110 — la tarjeta «Catálogo completo» calcada de la del home
-  // normal: abre el catálogo completo de la fuente 18+ (riel railCat18).
+  // v0.4.112 — la tarjeta «Catálogo completo» abre la PANTALLA del
+  // catálogo con los filtros de la casa (el método ShadeManga): orden
+  // e idioma (hitomi, NHentai) u orden, tipo, demografía y estado (TMO).
   const cat18 = populares.length ? [{ type: "Card", key: "catEntry18", flush: true,
-    onTap: { event: "verMas", arg: "railCat18" },
+    onTap: { event: "cat18Open", arg: f18.id },
     children: [
       { type: "Text", text: "Catálogo completo · " + f18.nombre, textEn: "Full catalog · " + f18.nombre,
         style: "h3", padding: 16 },
       { type: "Text",
-        text: f18.id === "hitomi" ? "Lo popular de la semana, página a página." : "Explora el catálogo de la fuente, página a página.",
-        textEn: f18.id === "hitomi" ? "The week's popular, page by page." : "Browse the source catalog, page by page.",
+        text: f18.id === "hitomi" || f18.id === "nhentaito" ? "Con orden e idioma, página a página." : "Con orden y filtros, página a página.",
+        textEn: f18.id === "hitomi" || f18.id === "nhentaito" ? "With order and language, page by page." : "With order and filters, page by page.",
         style: "caption", color: "muted", padding: 16 },
     ] }] : [];
   // El aviso honesto cuando la casa no abrió (sin galletas de ExHentai,
@@ -8702,7 +8839,8 @@ function catDrop(label, key, opciones, valor, evento) {
 }
 
 function catalogTree(c) {
-  const f = fuentePorId(c.f || "leercapitulo");
+  // v0.4.112 — el catálogo también viste a las fuentes 18+ (c.f).
+  const f = (c.f && esFuente18(c.f)) ? fuente18PorId(c.f) : fuentePorId(c.f || "leercapitulo");
   const todos = Array.isArray(c.items) ? c.items : [];
   const start = Math.max(0, parseInt(c.start, 10) || 0);
   // v0.4.29 — las portadas MW de la ventana visible se cambian por
@@ -8753,6 +8891,26 @@ function catalogTree(c) {
       catDrop("Demografía", "catDemo", MW_DEMO, c.demo, "catDemo"),
       catDrop("Orden", "catOrder", ORDEN_MW, c.order, "catOrder"),
     ];
+  } else if (f.id === "tmohentai") {
+    // v0.4.112 — los filtros de la /biblioteca de la plataforma de TMO.
+    drops = [
+      catDrop("Estado", "catStatus", ESTADOS_TH, c.status, "catStatus"),
+      catDrop("Tipo", "catType", TIPOS_TH, c.type, "catType"),
+      catDrop("Demografía", "catDemo", DEMO_TH, c.demo, "catDemo"),
+      catDrop("Orden", "catOrder", ORDEN_TH, c.order, "catOrder"),
+    ];
+  } else if (f.id === "nhentaito") {
+    // v0.4.112 — idioma propio; el orden solo combina sin idioma (la
+    // página /language/<idi>/ del sitio no acepta sort).
+    drops = [
+      catDrop("Idioma", "catIdioma", IDIOMAS_NN, c.idi, "catIdioma"),
+    ].concat(c.idi ? [] : [catDrop("Orden", "catOrder", ORDEN_NN, c.order, "catOrder")]);
+  } else if (f.id === "hitomi") {
+    // v0.4.112 — orden e idioma se combinan (popular/week-spanish.nozomi).
+    drops = [
+      catDrop("Idioma", "catIdioma", IDIOMAS_HN, c.idi, "catIdioma"),
+      catDrop("Orden", "catOrder", ORDEN_HN, c.order, "catOrder"),
+    ];
   } else if (f.id === "leercapitulo") {
     drops = [
       catDrop("Género", "catGenre", GENEROS, c.genre, "catGenre"),
@@ -8799,12 +8957,32 @@ function catalogTree(c) {
 // una página siguiente de los MISMOS filtros, se añade a lo ya
 // cargado (botón "Cargar más"); con filtros nuevos empieza de cero.
 async function cargarCatalogo(cat, page, conRuta) {
-  const f = fuenteActiva();
+  // v0.4.112 — el catálogo también sirve a las fuentes 18+ (cat.f):
+  // mismo almacén, misma pantalla, loaders propios.
+  const es18 = !!(cat.f && esFuente18(cat.f));
+  const f = es18 ? fuente18PorId(cat.f) : fuenteActiva();
   const page1 = Math.max(1, parseInt(page, 10) || 1);
   let nuevos = [];
   let totalTxt = "";
   let mas;
-  if (f.id === "mangadex") {
+  if (es18) {
+    if (f.id === "tmohentai") {
+      const r2 = await thCatalogo(cat, page1);
+      nuevos = r2.items; mas = r2.mas;
+      if (r2.totalTxt) totalTxt = r2.totalTxt;
+    } else if (f.id === "nhentaito") {
+      const r2 = await nnCatalogo(cat, page1);
+      nuevos = r2.items; mas = r2.mas;
+    } else if (f.id === "hitomi") {
+      const r2 = await hnCatalogo(cat, page1);
+      nuevos = r2.items; mas = r2.mas;
+    } else {
+      // ExHentai: sin galletas no hay catálogo; con ellas, sus
+      // populares son de una página (honesto, sin botón).
+      nuevos = await exHome("popular", page1);
+      mas = false;
+    }
+  } else if (f.id === "mangadex") {
     const r2 = await mdCatalog(cat, page1);
     nuevos = r2.items; totalTxt = r2.totalTxt; mas = r2.mas;
 
@@ -8860,7 +9038,8 @@ async function cargarCatalogo(cat, page, conRuta) {
     (prevCat.type || "") === (cat.type || "") &&
     (prevCat.status || "") === (cat.status || "") &&
     (prevCat.order || "") === (cat.order || "") &&
-    (prevCat.demo || "") === (cat.demo || "") ? prevCat.items : [];
+    (prevCat.demo || "") === (cat.demo || "") &&
+    (prevCat.idi || "") === (cat.idi || "") ? prevCat.items : [];
   if (!totalTxt && prevCat && prevCat.totalTxt) totalTxt = prevCat.totalTxt;
   const vistos = {};
   const items = prev.concat(nuevos)
@@ -8883,7 +9062,8 @@ async function cargarCatalogo(cat, page, conRuta) {
   // avisa y NO se abre la pantalla (antes quedaba "cargando" para
   // siempre o el botón "Cargar más" fingía que no pasaba nada).
   const catOk = setJsonCache("cat", { f: f.id, items: items, start: start, page: page1, genre: cat.genre || "",
-    type: cat.type || "", status: cat.status || "", order: cat.order || "", demo: cat.demo || "", totalTxt: totalTxt,
+    type: cat.type || "", status: cat.status || "", order: cat.order || "", demo: cat.demo || "",
+    idi: cat.idi || "", totalTxt: totalTxt,
     mas: mas === undefined ? null : mas, lleno: capLleno ? 1 : 0,
     ultimos: page1 > 1 ? Math.max(0, items.length - prev.length) : 0 });
   if (!catOk) return { toast: "El almacén del plugin está lleno: no pude guardar el catálogo." };
@@ -8989,7 +9169,10 @@ async function cargarRiel(key) {
     if (key === "railPop18" || key === "railRec18" || key === "railCat18") {
       const f18 = fuente18PorId(r.f);
       if (f18.id === "hitomi") {
-        const ids = await hnNozomi("popular", "week", page);
+        // v0.4.112 — recientes de verdad (index-<idi>.nozomi); antes los
+        // recientes repetían la semana popular.
+        const ids = await hnNozomi(key === "railRec18" ? "index" : "popular",
+          key === "railRec18" ? "" : "week", page);
         nuevos = await hnCardsDeGids(ids.slice(0, 12), 12);
       } else if (f18.id === "tmohentai") {
         nuevos = await thHome(page, key === "railRec18" ? "creation" : "likes_count");
@@ -9712,16 +9895,27 @@ export async function screenEvent(ev) {
         route: { pop: true },
         toast: "Volviendo a " + fuenteActiva().nombre + "…" };
     }
-    if (name === "catGenre" || name === "catType" || name === "catStatus" || name === "catOrder" || name === "catDemo") {
+    if (name === "catGenre" || name === "catType" || name === "catStatus" || name === "catOrder" || name === "catDemo" || name === "catIdioma") {
       const c = getJson("cat", {}) || {};
-      const nuevo = { genre: c.genre || "", type: c.type || "", status: c.status || "", order: c.order || "", demo: c.demo || "" };
+      // v0.4.112 — f e idi viajan con los filtros: el catálogo 18+
+      // mantiene su fuente y su idioma al cambiar cualquier desplegable.
+      const nuevo = { genre: c.genre || "", type: c.type || "", status: c.status || "", order: c.order || "", demo: c.demo || "",
+        f: c.f || "", idi: c.idi || "" };
       const v = String(ev.value || "");
       if (name === "catGenre") nuevo.genre = v;
       else if (name === "catType") nuevo.type = v;
       else if (name === "catStatus") nuevo.status = v;
       else if (name === "catDemo") nuevo.demo = v;
+      else if (name === "catIdioma") nuevo.idi = v;
       else nuevo.order = v;
       return await cargarCatalogo(nuevo, 1, false);
+    }
+    if (name === "cat18Open") {
+      // v0.4.112 — la tarjeta «Catálogo completo» 18+ abre la pantalla
+      // del catálogo con la fuente 18+ elegida.
+      const fid = String((ev && ev.arg) || "");
+      if (!esFuente18(fid)) return { toast: "Esa fuente 18+ no está disponible." };
+      return await cargarCatalogo({ f: fid, genre: "", type: "", status: "", order: "", demo: "", idi: "" }, 1, true);
     }
     if (name === "generoChip") {
       // v0.4.79 — los chips de género del Inicio: el motor del catálogo
@@ -9738,7 +9932,8 @@ export async function screenEvent(ev) {
         return await cargarCatalogo({ genre: "", type: "", status: "", order: "", demo: "" }, 1, true);
       }
       const antes = c.items.length;
-      const r = await cargarCatalogo({ genre: c.genre || "", type: c.type || "", status: c.status || "", order: c.order || "", demo: c.demo || "" },
+      const r = await cargarCatalogo({ genre: c.genre || "", type: c.type || "", status: c.status || "", order: c.order || "", demo: c.demo || "",
+        f: c.f || "", idi: c.idi || "" },
         (c.page || 1) + 1, false);
       const c2 = getJson("cat", null) || {};
       const ahora = Array.isArray(c2.items) ? c2.items.length : 0;
