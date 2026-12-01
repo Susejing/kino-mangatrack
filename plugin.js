@@ -1096,7 +1096,7 @@
 // Las dos son aditivas: un Kino más antiguo lo ignora y sigue con la
 // tira vertical de siempre, sin queja ni rechazo.
 
-const VERSION = "0.4.113";
+const VERSION = "0.4.114";
 const BASE = "https://www.leercapitulo.co";   // base de los helpers de LeerCapitulo
 // Capítulos que se muestran a la vez en el detalle de una serie (una
 // "ventana"): el estado de una pantalla de Kino admite 64 KB y una
@@ -2778,6 +2778,71 @@ async function thGetBiblio(ruta) {
 async function thHome(page, orden) {
   return thCards(await thGetBiblio("/biblioteca?page=" + Math.max(1, page)
     + "&order_item=" + (orden || "likes_count") + "&order_dir=desc"), 20);
+}
+
+// v0.4.114 — recientes de VERDAD: /ultimas-subidas. El teléfono siguió
+// viendo «Populares» y «Recientes» idénticas aun con la biblioteca XHR
+// de la 0.4.113 (el orden creation no se distingue del por defecto en
+// el grid del sitio). La plataforma nueva expone /ultimas-subidas
+// (verificada en zonatmo.org, misma familia que tmohentai.app) con
+// filas .upload-file-row que NO traen enlace a la ficha, solo el
+// título (.upc__title): cada fila se resuelve con
+// /api/search/suggest?q=<título> (la receta de la extensión keiyoushi
+// de la plataforma; devuelve la ruta /library/ y la portada). Tope de
+// 10 resoluciones por página (presupuesto del teléfono). Si la ruta no
+// existe o no se resuelve ninguna, null → la biblioteca por creation
+// queda de respaldo (comportamiento de la 0.4.113).
+async function thSuggest(titulo) {
+  const r = await kino.fetch(TH_BASE + "/api/search/suggest?q=" + encodeURIComponent(titulo), {
+    headers: {
+      Accept: "application/json, text/plain, */*",
+      "X-Requested-With": "XMLHttpRequest",
+      "User-Agent": UA_MOVIL,
+      Referer: TH_BASE + "/",
+    },
+    timeoutMs: 8000,
+  });
+  if (!r.ok) throw new Error("HTTP " + r.status);
+  const arr = JSON.parse(await r.text());
+  if (!Array.isArray(arr) || !arr.length) return null;
+  const t = String(titulo).trim().toLowerCase();
+  const hit = arr.find((x) => x && String(x.title || "").trim().toLowerCase() === t) || arr[0];
+  const ruta = String(hit.url || "").replace(/^https?:\/\/[^/]+/i, "");
+  if (ruta.indexOf("/library/") !== 0) return null;
+  return { ruta: ruta, poster: String(hit.cover_url || hit.cover || "") };
+}
+
+async function thSubidas(page) {
+  try {
+    const html = await thGet("/ultimas-subidas?page=" + Math.max(1, page));
+    const filas = String(html).split(/class="[^"]*upload-file-row[^"]*"/i).slice(1);
+    if (!filas.length) {
+      log("TH subidas: sin filas, caigo a la biblioteca");
+      return null;
+    }
+    const items = [];
+    for (const fila of filas) {
+      if (items.length >= 10) break;
+      const mt = fila.match(/upc__title[^>]*>([\s\S]{1,300}?)<\//i);
+      const tit = clean(String(mt ? mt[1] : "").replace(/<[^>]*>/g, " "));
+      if (!tit) continue;
+      try {
+        const res = await thSuggest(tit);
+        if (!res) continue;
+        items.push({ url: "/th" + res.ruta, title: tit,
+          poster: thAbs(res.poster || primeraImgDe(fila)), label: "+18" });
+      } catch (eS) {
+        log("TH subidas: «" + tit.slice(0, 40) + "» sin resolver ("
+          + ((eS && eS.message) || eS) + ")");
+      }
+    }
+    log("TH subidas: " + filas.length + " filas, " + items.length + " resueltas");
+    if (!items.length) return null;
+    return items;
+  } catch (eU) {
+    log("TH subidas falló (" + ((eU && eU.message) || eU) + "): caigo a la biblioteca");
+    return null;
+  }
 }
 
 // v0.4.112 — catálogo completo de TMO con filtros (el método ShadeManga):
@@ -7487,7 +7552,9 @@ async function home18Tree() {
     } else if (f18.id === "tmohentai") {
       populares = await thHome(1, "likes_count");
       await kino.sleep(1100);   // su rate limit: 1 pedido por segundo
-      recientes = await thHome(1, "creation");
+      // v0.4.114 — recientes por /ultimas-subidas (la biblioteca por
+      // creation daba la MISMA fila que populares en el teléfono).
+      recientes = (await thSubidas(1)) || (await thHome(1, "creation"));
     } else if (f18.id === "nhentaito") {
       populares = await nnLista("most-favorited", 1);
       recientes = await nnLista("newest", 1);
@@ -8507,6 +8574,21 @@ function readerTree(state) {
   // teléfono lo exigió: solo leían las páginas ya convertidas).
   const esMb = d && d.url && d.url.indexOf("/mb/") === 0;
   const esMuro = esMs || esMw || esMb;
+  // v0.4.114 — hitomi entra al lector con presentación: su CDN niega
+  // el paso sin el Referer de la casa (el teléfono lo confirmó el
+  // 30 nov: catálogo y fichas listos, páginas sin pintar, el mismo
+  // cuadro del 403 de MangaBall). Sin muro (hitomi no guarda copias
+  // locales): cada página viaja como Image.headers con el Referer de
+  // hitomi.la — la receta de muroPageDirecta, aplicada a la tira y al
+  // modo páginas. Un Kino sin `headers` la pide desnuda y queda el
+  // hueco honrado del fallback, como siempre.
+  const esHn = d && d.url && d.url.indexOf("/hn/") === 0;
+  function paginaConPresentacion(p, i, ratio, sinFallback) {
+    const nodo = pageNodes(p, i, ratio, sinFallback)[0];
+    const hdrs = imgHeadersDeUrl(typeof p === "string" ? p : (p && p.url));
+    if (hdrs && nodo) nodo.headers = hdrs;
+    return nodo;
+  }
   // v0.4.30 — el lector con muro dibuja las páginas CONVERTIDAS (las
   // copias locales «pgd:»: la receta de las portadas aplicada a las
   // páginas). v0.4.40 — la que aún no está guardada ya no es un hueco:
@@ -8587,7 +8669,9 @@ function readerTree(state) {
                   text: "Página " + (i + 1) + " — se dibuja al llegar a ella",
                   textEn: "Page " + (i + 1) + " — it draws as you reach it",
                   color: "muted", style: "caption", padding: 24 })
-            : pageNodes(p, i, ratioGuia, true)[0])] });
+            : (esHn
+              ? paginaConPresentacion(p, i, ratioGuia, true)
+              : pageNodes(p, i, ratioGuia, true)[0]))] });
     }
     if (esMuro) {
       let pendPg = 0;
@@ -8637,7 +8721,9 @@ function readerTree(state) {
       if (esMuro && !dat) pendTotal++;
       nodos.push(esMuro && !dat
         ? muroPageDirecta(p, desde + i, ratioGuia, false)
-        : pageNodes(dat ? { url: dat, w: p.w, h: p.h } : p, desde + i, ratioGuia)[0]);
+        : (esHn
+          ? paginaConPresentacion(p, desde + i, ratioGuia)
+          : pageNodes(dat ? { url: dat, w: p.w, h: p.h } : p, desde + i, ratioGuia)[0]));
     }
     const btnMasTira = (esMuro && pendTotal > 0) ? [
       { type: "Column", key: "btnMasTira", padding: 16, gap: 8, crossAxisAlignment: "center", children: [
@@ -9243,7 +9329,10 @@ async function cargarRiel(key) {
           key === "railRec18" ? "" : "week", page);
         nuevos = await hnCardsDeGids(ids.slice(0, 12), 12);
       } else if (f18.id === "tmohentai") {
-        nuevos = await thHome(page, key === "railRec18" ? "creation" : "likes_count");
+        // v0.4.114 — recientes por /ultimas-subidas (con respaldo).
+        nuevos = key === "railRec18"
+          ? ((await thSubidas(page)) || (await thHome(page, "creation")))
+          : await thHome(page, "likes_count");
       } else if (f18.id === "nhentaito") {
         nuevos = await nnLista(key === "railRec18" ? "newest" : "most-favorited", page);
       } else {
