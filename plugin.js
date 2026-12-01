@@ -1096,7 +1096,7 @@
 // Las dos son aditivas: un Kino más antiguo lo ignora y sigue con la
 // tira vertical de siempre, sin queja ni rechazo.
 
-const VERSION = "0.4.112";
+const VERSION = "0.4.113";
 const BASE = "https://www.leercapitulo.co";   // base de los helpers de LeerCapitulo
 // Capítulos que se muestran a la vez en el detalle de una serie (una
 // "ventana"): el estado de una pantalla de Kino admite 64 KB y una
@@ -2669,6 +2669,21 @@ async function thGet(ruta) {
   return thTxt;
 }
 
+// v0.4.113 — la primera imagen de un bloque de tarjeta, con data-src
+// (lazyload real) POR ENCIMA de src (que suele ser un placeholder
+// data:image/gif de 1px). El regex anterior (codicioso) elegía el ÚLTIMO
+// atributo y con marcado «data-src=real src=data:» devolvía el
+// placeholder: por eso las portadas de NHentai quedaban en gris
+// (teléfono 30 nov). Igual para TMO, que usa el mismo patrón.
+function primeraImgDe(bloque) {
+  const b = String(bloque || "");
+  const m1 = b.match(/<img[^>]*?\bdata-src="([^"]+)"/i);
+  if (m1 && m1[1] && m1[1].indexOf("data:") !== 0) return m1[1];
+  const m2 = b.match(/<img[^>]*?\ssrc="([^"]+)"/i);
+  if (m2 && m2[1] && m2[1].indexOf("data:") !== 0) return m2[1];
+  return "";
+}
+
 // Tarjetas de la biblioteca: a.manga-card[href*=/library/] con su
 // h3.manga-card__title y su portada (data-src/data-lazy-src/src).
 function thCards(html, max) {
@@ -2683,9 +2698,13 @@ function thCards(html, max) {
     const b = m[3];
     const ruta = String(m[2]).replace(/^https?:\/\/[^/]+/i, "").replace(/[?#].*$/, "");
     const t = (b.match(/<h3[^>]*class="[^"]*manga-card__title[^"]*"[^>]*>([\s\S]*?)<\/h3>/i)
+      || b.match(/<h4[^>]*\btitle="([^"]+)"/i)
       || b.match(/<img[^>]*\btitle="([^"]+)"/i) || ["", ""])[1] || "";
     const tit = clean(String(t).replace(/<[^>]*>/g, " "));
-    const img = (b.match(/<img[^>]*(?:data-src|data-lazy-src|src)="([^"]+)"/i) || ["", ""])[1] || "";
+    // v0.4.113 — portada por data-src prioritario (el grid XHR nuevo de
+    // la plataforma usa img.cover-bg-img; el título viaja en
+    // h4.thumbnail-title[title]).
+    const img = primeraImgDe(b) || (b.match(/data-lazy-src="([^"]+)"/i) || ["", ""])[1] || "";
     if (!tit || !ruta || seen[ruta]) continue;
     seen[ruta] = 1;
     out.push({ url: "/th" + ruta, title: tit, poster: thAbs(img), label: "+18" });
@@ -2716,9 +2735,48 @@ function thCards(html, max) {
   return out;
 }
 
+// v0.4.113 — la /biblioteca de la plataforma nueva atiende el orden y
+// los filtros SOLO por su ruta XHR (responde JSON {html} con el grid;
+// así lo pide la extensión keiyoushi de la plataforma nueva, con
+// X-Requested-With). Por el GET de siempre sirve el orden por defecto
+// SE SALTE el pedido: en el teléfono las filas «Populares» y
+// «Recientes» salían idénticas (30 nov). Respaldo: si la ruta XHR no
+// existe o no trae tarjetas, GET de siempre (comportamiento de antes).
+async function thGetBiblio(ruta) {
+  try {
+    const espera = 1100 - (Date.now() - thUltimoPedido);
+    if (espera > 0) await kino.sleep(espera);
+    thUltimoPedido = Date.now();
+    const r = await kino.fetch(TH_BASE + ruta, {
+      headers: {
+        Accept: "application/json, text/plain, */*",
+        "X-Requested-With": "XMLHttpRequest",
+        "User-Agent": UA_MOVIL,
+        Referer: TH_BASE + "/biblioteca",
+      },
+      timeoutMs: 8000,
+    });
+    if (!r.ok) throw new Error("HTTP " + r.status);
+    const txt = await r.text();
+    let html = String(txt);
+    if (html.charAt(0) === "{") {
+      const j = JSON.parse(txt);
+      html = String(j.html || "");
+    }
+    if (html.length < 50 || html.indexOf("/library/") < 0) {
+      throw new Error("XHR sin tarjetas (" + html.length + "b)");
+    }
+    log("TH biblio XHR: " + ruta.slice(0, 60) + " → " + html.length + "b");
+    return html;
+  } catch (eE) {
+    log("TH biblio XHR falló (" + ((eE && eE.message) || eE) + "): GET de siempre");
+    return thGet(ruta);
+  }
+}
+
 // Biblioteca paginada: populares por likes_count, recientes por creation.
 async function thHome(page, orden) {
-  return thCards(await thGet("/biblioteca?page=" + Math.max(1, page)
+  return thCards(await thGetBiblio("/biblioteca?page=" + Math.max(1, page)
     + "&order_item=" + (orden || "likes_count") + "&order_dir=desc"), 20);
 }
 
@@ -2733,7 +2791,7 @@ async function thCatalogo(cat, page) {
     + "&demography=" + encodeURIComponent(cat.demo || "")
     + "&status=" + encodeURIComponent(cat.status || "");
   log("TH catálogo: " + ruta);
-  const html = await thGet(ruta);
+  const html = await thGetBiblio(ruta);
   const items = thCards(html, CAT_POR_PAG);
   const tm = html.match(/([\d][\d,]*)\s*(?:series|mangas|resultados)/i);
   const num = tm ? tm[1].replace(/[^0-9]/g, "") : "";
@@ -2916,7 +2974,11 @@ function nnCards(html, max) {
     const t = (bloque.match(/class="[^"]*caption[^"]*"[^>]*>([\s\S]*?)<\/div>/i)
       || bloque.match(/<img[^>]*\balt="([^"]+)"/i) || ["", ""])[1] || "";
     const tit = clean(String(t).replace(/<[^>]*>/g, " "));
-    const img = (bloque.match(/<img[^>]*(?:data-src|src)="([^"]+)"/i) || ["", ""])[1] || "";
+    // v0.4.113 — portada por data-src prioritario: el marcado real trae
+    // «data-src=real» + «src=data:image/gif» de lazyload y el regex
+    // codicioso de antes elegía el placeholder (portadas grises del
+    // catálogo NN, teléfono 30 nov).
+    const img = primeraImgDe(bloque);
     if (!tit || seen[ruta]) continue;
     seen[ruta] = 1;
     out.push({ url: "/nn" + ruta, title: tit, poster: nnAbs(img), label: "+18" });
@@ -3167,17 +3229,20 @@ async function hnNozomi(orden, clave, page, idi) {
 // v0.4.112 — catálogo completo de hitomi con orden e idioma: tanda de
 // 12 gids por página (cada tarjeta cuesta 1 galleryblock: presupuesto
 // consciente, igual que los rieles) y traza del área pedida.
+// v0.4.113 — CURA: cada gid son 4 bytes big-endian, así que 12 series
+// son 48 bytes (antes se pedían 12 BYTES = 3 gids y el catálogo salía
+// de 3 en 3; el teléfono lo confirmó el 30 nov).
 async function hnCatalogo(cat, page) {
   const pag = Math.max(1, page);
   const suf = cat.idi || "all";
   const orden = cat.order || "week";
   const ruta = (orden === "index" ? "index-" + suf : "popular/" + orden + "-" + suf) + ".nozomi";
-  const desde = (pag - 1) * 12;
+  const desde = (pag - 1) * 48;
   let data = null;
   try {
-    data = await hnRango(HN_API + "/" + ruta, desde, desde + 11);
+    data = await hnRango(HN_API + "/" + ruta, desde, desde + 47);
   } catch (e) {
-    data = await hnRango(HN_API + "/n/" + ruta, desde, desde + 11);
+    data = await hnRango(HN_API + "/n/" + ruta, desde, desde + 47);
   }
   const ids = [];
   for (let i = 0; i + 3 < data.length; i += 4) {
@@ -3348,11 +3413,14 @@ async function hnImages(url) {
     const esAvif = im.hasavif === true || String(im.hasavif) === "1";
     const esWebp = im.haswebp === true || String(im.haswebp) === "1";
     const ext = esAvif ? "avif" : esWebp ? "webp" : (String(im.name || "").split(".").pop() || "jpg");
-    const dir = ext === "avif" ? "avif" : ext === "webp" ? "webp" : "";
-    const ruta = "/" + (dir ? dir + "/" : "") + gg.b + gg.s(im.hash) + "/" + im.hash + "." + ext;
+    // v0.4.113 — la ruta real de hitomi NO lleva el directorio avif//webp/
+    // (receta Aidoku gg.rs y venera hitomi.js: «/{b}/{s}/{hash}.{ext}»,
+    // con gg.b trayendo su barra final). El prefijo extra daba 404 y el
+    // lector quedaba en blanco (el teléfono lo confirmó el 30 nov).
+    const ruta = "/" + gg.b + gg.s(im.hash) + "/" + im.hash + "." + ext;
     const url0 = "https://a." + HN_DOM + ruta;
     const mm = /\/[0-9a-f]{61}([0-9a-f]{2})([0-9a-f])/i.exec(url0);
-    let sub = dir === "avif" ? "a" : dir === "webp" ? "w" : "";
+    let sub = esAvif ? "a" : esWebp ? "w" : "";
     if (mm) {
       const g = parseInt(mm[2] + mm[1], 16);
       if (!isNaN(g)) sub = sub + (1 + gg.m(g));
