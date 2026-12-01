@@ -1096,7 +1096,7 @@
 // Las dos son aditivas: un Kino más antiguo lo ignora y sigue con la
 // tira vertical de siempre, sin queja ni rechazo.
 
-const VERSION = "0.4.114";
+const VERSION = "0.4.115";
 const BASE = "https://www.leercapitulo.co";   // base de los helpers de LeerCapitulo
 // Capítulos que se muestran a la vez en el detalle de una serie (una
 // "ventana"): el estado de una pantalla de Kino admite 64 KB y una
@@ -2815,15 +2815,25 @@ async function thSuggest(titulo) {
 async function thSubidas(page) {
   try {
     const html = await thGet("/ultimas-subidas?page=" + Math.max(1, page));
-    const filas = String(html).split(/class="[^"]*upload-file-row[^"]*"/i).slice(1);
+    const H = String(html);
+    // v0.4.115 — el marcado real de tmohentai.app NO casa con el de
+    // zonatmo.org (200 con cuerpo grande pero 0 filas en la 0.4.114): se
+    // prueban las dos familias, comillas simples o dobles y fila
+    // upload-file-row o upload-file; si nada casa, el Registro muestra un
+    // trozo del HTML real para afinar sin adivinar.
+    let filas = H.split(/class=["'][^"']*upload-file-row[^"']*["']/i).slice(1);
+    if (filas.length < 2) filas = H.split(/class=["'][^"']*upload-file[^"']*["']/i).slice(1);
     if (!filas.length) {
+      const p = H.search(/hace\s|upload-file|upc__title/i);
+      log("TH subidas: sin filas, muestra: " + H.slice(Math.max(0, p - 150), p + 400).replace(/\s+/g, " "));
       log("TH subidas: sin filas, caigo a la biblioteca");
       return null;
     }
     const items = [];
     for (const fila of filas) {
       if (items.length >= 10) break;
-      const mt = fila.match(/upc__title[^>]*>([\s\S]{1,300}?)<\//i);
+      const mt = fila.match(/upc__title[^>]*>([\s\S]{1,300}?)<\//i)
+        || fila.match(/<h[1-6][^>]*>([\s\S]{1,300}?)<\//i);
       const tit = clean(String(mt ? mt[1] : "").replace(/<[^>]*>/g, " "));
       if (!tit) continue;
       try {
@@ -12802,6 +12812,15 @@ async function abrirCapitulo(d, idx, conRuta, retomar) {
     pend = 0; // sin temporizador de medición: ahora se convierte, no se mide
     log("capítulo " + ch.num + " listo: " + images.length + " páginas, " + st.conv + " dibujables, " + st.neg + " negadas"
       + (st.grande.length ? ", " + st.grande.length + " muy grandes" : ""));
+  } else if (fSer.id === "hitomi") {
+    // v0.4.115 — hitomi SIN medición: el CDN (gold-usergeneratedcontent)
+    // responde 503 a la avalancha de medición (12 paralelos por lote, hasta
+    // 50 por capítulo) y ese bloqueo luego le llega AL DIBUJO mismo (por
+    // eso pintaban algunas páginas y otras quedaban grises). Las páginas
+    // viajan con ratioGuia y su relación sale sola cuando Kino baja la
+    // imagen; el temporizador de medición queda apagado (pend = 0).
+    pend = 0;
+    log("capítulo " + ch.num + " listo: " + images.length + " páginas, sin medir (el CDN de hitomi niega la avalancha)");
   } else {
     await medirImagenes(images, 9000);
     pend = images.filter((im) => !(im.w > 0 && im.h > 0)).length;
