@@ -1096,7 +1096,7 @@
 // Las dos son aditivas: un Kino más antiguo lo ignora y sigue con la
 // tira vertical de siempre, sin queja ni rechazo.
 
-const VERSION = "0.4.117";
+const VERSION = "0.4.118";
 const BASE = "https://www.leercapitulo.co";   // base de los helpers de LeerCapitulo
 // Capítulos que se muestran a la vez en el detalle de una serie (una
 // "ventana"): el estado de una pantalla de Kino admite 64 KB y una
@@ -1356,6 +1356,12 @@ async function getHtmlDe(f, path) {
       // el corte rápido (code "network"): un timeout es un sitio caído
       // y no se desbloquea insistiendo.
       log(f.id + " conexión fallida en " + path + " (intento " + intento + "): " + ((e && e.message) || e));
+      // v0.4.118 — el corte de Kino por presupuesto del turno («a
+      // scheduled job makes at most 10 requests per run») NO se reintenta
+      // ni se disfraza: se repropaga tal cual para que el vigía lo vea y
+      // termine el turno de inmediato (antes quedaba «conexión cortada»
+      // y el turno seguía golpeando con todo rechazado).
+      if (e && /10 requests|scheduled job/.test(String(e.message || ""))) throw e;
       if (!esNube || !e || e.code !== "network") {
         // v0.4.73 — LeerCapitulo no muere aquí: el negativo de Kino
         // («host not allowed») entra por esta vía y el puente del
@@ -5072,8 +5078,19 @@ export async function job(ctx) {
   // consultas de presupuesto o 12 s de reloj (el corte de Kino son 20 s
   // y 10 consultas: jamás lo cruzamos, «hizo más de 10 consultas» se
   // acabó). Cientos de favoritos se cubren por turnos, sin prisa.
-  const COSTO = { mangadex: 2, inmanga: 2, mangaoni: 2, mangasin: 3, manhwaweb: 2, mangaball: 2, shademanga: 2 };
+  // v0.4.118 — dos curas del mundo real: (1) LectorXd reintenta su 403
+  // hasta 3 veces por serie, así que su costo real es 3, no 1; (2) si un
+  // error trae el corte de Kino («at most 10 requests»), el turno SE
+  // CORTA de inmediato: seguir corriendo solo inunda el log de
+  // llamadas rechazadas. Y las fuentes que fallan 3 veces seguidas
+  // (LectorXd con Cloudflare puesto en los jobs) descansan 12 horas:
+  // no quemamos el presupuesto en un sitio que no va a responder.
+  const COSTO = { mangadex: 2, inmanga: 2, mangaoni: 2, mangasin: 3, manhwaweb: 2, mangaball: 2, shademanga: 2, lectorxd: 3 };
   const PRESUPUESTO = 8;
+  let caidas = getJson("vigiaCaidas", {});
+  if (!caidas || typeof caidas !== "object") caidas = {};
+  for (const k in caidas) { if (!caidas[k] || ((caidas[k].hasta || 0) > 0 && caidas[k].hasta <= Date.now())) delete caidas[k]; }
+  const descanso = [];
   const t0 = Date.now();
   const candos = fs.slice().sort((a, b) => {
     const va = v[a.url], vb = v[b.url];
@@ -5087,17 +5104,42 @@ export async function job(ctx) {
     const f = candos[n];
     const url = f && f.url;
     if (!url) continue;
-    const costo = COSTO[(fuenteDeUrl(url) || {}).id] || 1;
+    const fnt0 = fuenteDeUrl(url) || {};
+    const costo = COSTO[fnt0.id] || 1;
     if (gasto > 0 && gasto + costo > PRESUPUESTO) break;
     if (Date.now() - t0 > 12000) { log("vigía: turno corto por reloj"); break; }
+    // Descanso por fuente caída: si esta fuente lleva 3 fallos seguidos,
+    // se salta sin gastar ni una consulta hasta que expire su pausa.
+    const caida = caidas[fnt0.id];
+    if (caida && caida.hasta > Date.now()) {
+      if (descanso.indexOf(fnt0.id) < 0) {
+        descanso.push(fnt0.id);
+        log("vigía: " + fnt0.id + " en descanso (falló 3 veces seguidas), lo salto hasta dentro de unas horas");
+      }
+      continue;
+    }
     let ultimo = "";
     try {
       ultimo = await vigiaUnUrl(url);
       gasto += costo;
+      delete caidas[fnt0.id];
     } catch (e) {
       gasto += costo;
       fallos++;
-      log("vigía: «" + String(f.title || url).slice(0, 40) + "» falló: " + ((e && (e.code || e.message)) || e));
+      const msg = String(e && (String(e.code || "") + " " + String(e.message || "")) || e);
+      log("vigía: «" + String(f.title || url).slice(0, 40) + "» falló: " + msg);
+      // El corte de Kino por presupuesto: terminar YA, el resto del turno
+      // solo produciría llamadas rechazadas una tras otra.
+      if (msg.indexOf("10 requests") >= 0 || msg.indexOf("scheduled job") >= 0) {
+        log("vigía: Kino cortó el turno por consultas, paro aquí");
+        break;
+      }
+      caidas[fnt0.id] = caidas[fnt0.id] || { n: 0, hasta: 0 };
+      caidas[fnt0.id].n++;
+      if (caidas[fnt0.id].n >= 3) {
+        caidas[fnt0.id] = { n: 0, hasta: Date.now() + 12 * 3600 * 1000 };
+        log("vigía: " + fnt0.id + " falló 3 veces seguidas, descanso de 12 horas");
+      }
       continue;
     }
     if (!ultimo) continue;
@@ -5130,6 +5172,7 @@ export async function job(ctx) {
     }
   }
   setJson("vigia", v);
+  setJson("vigiaCaidas", caidas);
   log("vigía: turno " + (manual ? "manual" : "programado") + ": " + revisadas + " revisadas, " + avisos + " avisos" + (fallos ? ", " + fallos + " fallos" : ""));
   return { revisadas: revisadas, avisos: avisos, fallos: fallos };
 }
