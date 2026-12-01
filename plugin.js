@@ -1096,7 +1096,7 @@
 // Las dos son aditivas: un Kino más antiguo lo ignora y sigue con la
 // tira vertical de siempre, sin queja ni rechazo.
 
-const VERSION = "0.4.116";
+const VERSION = "0.4.117";
 const BASE = "https://www.leercapitulo.co";   // base de los helpers de LeerCapitulo
 // Capítulos que se muestran a la vez en el detalle de una serie (una
 // "ventana"): el estado de una pantalla de Kino admite 64 KB y una
@@ -5063,20 +5063,39 @@ export async function job(ctx) {
   const vivas = {};
   for (let i = 0; i < fs.length; i++) vivas[fs[i].url] = 1;
   for (const k in v) { if (!vivas[k]) delete v[k]; }
-  // Rotación: CUATRO series por turno (la 0.4.79 prohibió el bombardeo y
-  // el contrato da 10 peticiones: las fuentes de doble página caben; quien
-  // quiera más rápido baja el cada-cuánto, no el lote).
-  const i0 = parseInt(getJson("vigia:i", "0"), 10) || 0;
-  const LOTE = 4;
-  let revisadas = 0, avisos = 0, fallos = 0;
-  for (let n = 0; n < Math.min(LOTE, fs.length); n++) {
-    const f = fs[(i0 + n) % fs.length];
+  // v0.4.117 — el turno se adapta a la biblioteca GRANDE y al presupuesto
+  // real del contrato (10 consultas por turno): primero las que el vigía
+  // nunca vio (los favoritos nuevos entran solos, hoy y siempre), luego
+  // las de revisión más vieja (rotación natural: la más vieja vuelve
+  // primera); cada fuente cuesta lo suyo (las de XHR con respaldo y la
+  // galleta de Mangas.in cuestan más) y el lote se corta al agotar 8
+  // consultas de presupuesto o 12 s de reloj (el corte de Kino son 20 s
+  // y 10 consultas: jamás lo cruzamos, «hizo más de 10 consultas» se
+  // acabó). Cientos de favoritos se cubren por turnos, sin prisa.
+  const COSTO = { mangadex: 2, inmanga: 2, mangaoni: 2, mangasin: 3, manhwaweb: 2, mangaball: 2, shademanga: 2 };
+  const PRESUPUESTO = 8;
+  const t0 = Date.now();
+  const candos = fs.slice().sort((a, b) => {
+    const va = v[a.url], vb = v[b.url];
+    if (!va && vb) return -1;
+    if (va && !vb) return 1;
+    if (!va && !vb) return 0;
+    return (va.ts || 0) - (vb.ts || 0);
+  });
+  let revisadas = 0, avisos = 0, fallos = 0, gasto = 0;
+  for (let n = 0; n < candos.length; n++) {
+    const f = candos[n];
     const url = f && f.url;
     if (!url) continue;
+    const costo = COSTO[(fuenteDeUrl(url) || {}).id] || 1;
+    if (gasto > 0 && gasto + costo > PRESUPUESTO) break;
+    if (Date.now() - t0 > 12000) { log("vigía: turno corto por reloj"); break; }
     let ultimo = "";
     try {
       ultimo = await vigiaUnUrl(url);
+      gasto += costo;
     } catch (e) {
+      gasto += costo;
       fallos++;
       log("vigía: «" + String(f.title || url).slice(0, 40) + "» falló: " + ((e && (e.code || e.message)) || e));
       continue;
@@ -5110,7 +5129,6 @@ export async function job(ctx) {
       log("vigía: siembro «" + v[url].nom + "» (" + ultimo + ")");
     }
   }
-  setJson("vigia:i", String((i0 + Math.min(LOTE, fs.length)) % Math.max(fs.length, 1)));
   setJson("vigia", v);
   log("vigía: turno " + (manual ? "manual" : "programado") + ": " + revisadas + " revisadas, " + avisos + " avisos" + (fallos ? ", " + fallos + " fallos" : ""));
   return { revisadas: revisadas, avisos: avisos, fallos: fallos };
@@ -5155,15 +5173,15 @@ function sigoPoolDe(fs, cs) {
       poster: (typeof it.poster === "string") ? it.poster.slice(0, 500) : "",
       org: org });
   };
-  for (let i = 0; i < fs.length && out.length < 100; i++) mete(fs[i], "f");
+  for (let i = 0; i < fs.length && out.length < 500; i++) mete(fs[i], "f");
   for (const nom in cs) {
     const c = cs[nom];
     const items = (c && c.items && typeof c.items === "object") ? c.items : {};
     for (const u in items) {
-      if (out.length >= 100) break;
+      if (out.length >= 500) break;
       mete(items[u], "c");
     }
-    if (out.length >= 100) break;
+    if (out.length >= 500) break;
   }
   return out;
 }
