@@ -1097,7 +1097,7 @@
 // Las dos son aditivas: un Kino más antiguo lo ignora y sigue con la
 // tira vertical de siempre, sin queja ni rechazo.
 
-const VERSION = "0.4.119";
+const VERSION = "0.4.120";
 const BASE = "https://www.leercapitulo.co";   // base de los helpers de LeerCapitulo
 // Capítulos que se muestran a la vez en el detalle de una serie (una
 // "ventana"): el estado de una pantalla de Kino admite 64 KB y una
@@ -9636,13 +9636,8 @@ export async function screen(ev) {
       value: tab,
       onChanged: "mtTab" },
   };
-  // v0.4.21/0.4.119 — el corazón flotante de las colecciones SOLO en el
-  // Inicio: en la Estantería su tarjeta fija hace el mismo papel.
-  if (tab === "inicio") {
-    casa.floatingActionButton = { type: "FloatingActionButton", key: "fabCols", icon: "heart",
-      tooltip: "Mis colecciones", tooltipEn: "My collections",
-      onPressed: { event: "colsOpen" } };
-  }
+  // v0.4.120 — el corazón flotante SE RETIRA: todo lo del corazón vive
+  // en la Estantería (favoritos + colecciones, pedido del teléfono).
   return casa;
 }
 
@@ -10475,11 +10470,11 @@ export async function screenEvent(ev) {
     if (name === "search") {
       const q = String((ev.value && ev.value.q) || "").trim();
       if (!q) return { toast: "Escribe un título." };
-
       // v0.4.105 — en modo 18+ la búsqueda le pregunta a la fuente 18+
       // activa (Hitomi con sus nozomi/B-tree, TMO/NHentai/ExHentai con
       // su buscador web). El desplegable de sección no existe aquí.
       if (modo18On()) {
+
         const f18 = fuente18Activa();
         let res18 = [];
         try {
@@ -11043,25 +11038,52 @@ function favCard(it) {
 // state.mtTab vía el evento "mtTab": así el estado viaja intacto y las
 // rutas de siempre (detalle, lector, catálogo…) siguen empujándose igual.
 
-// ESTANTERÍA: los favoritos de siempre, con la puerta a las colecciones.
+// ESTANTERÍA: TODO lo del corazón vive aquí desde la 0.4.120 (el FAB
+// del Inicio se retiró): primero los favoritos de la estrella y debajo
+// la sección completa de colecciones (crear, listar, borrar, abrir).
 function estanteriaBody() {
   const mf = favs();
   const cs = cols();
-  const nCols = Object.keys(cs).length;
+  const nombres = Object.keys(cs).sort(function (a, b) { return (cs[b].ts || 0) - (cs[a].ts || 0); });
+  const seccionCols = [
+    { type: "Text", text: "Mis colecciones", textEn: "My collections", style: "h3", padding: 16 },
+    { type: "Form", key: "colNueva", onSubmitted: "colNueva", gap: 8, padding: 16, children: [
+      { type: "TextField", key: "colNom",
+        labelText: "Nueva colección", labelTextEn: "New collection",
+        hintText: "P. ej. Mangas de terror", hintEn: "e.g. Horror manga",
+        required: true },
+      { type: "ElevatedButton", icon: "add",
+        labelText: "Crear colección", labelTextEn: "Create collection", submit: true },
+    ] },
+  ];
+  if (nombres.length) {
+    seccionCols.push({ type: "Column", gap: 8, padding: 16, children: nombres.map(function (n) {
+      const items = cs[n].items || {};
+      const cuantos = Object.keys(items).length;
+      return { type: "Card", key: "colCard-" + serieKey("", n), flush: true,
+        onTap: { event: "colAbrir", arg: n },
+        children: [{ type: "Row", padding: 16, gap: 12, children: [
+          { type: "Icon", name: "list", color: "muted" },
+          { type: "Column", flex: 1, gap: 4, crossAxisAlignment: "start", children: [
+            { type: "Text", text: n, textEn: n, style: "h4" },
+            { type: "Text", text: cuantos + (cuantos === 1 ? " manga" : " mangas"),
+              textEn: cuantos + (cuantos === 1 ? " manga" : " mangas"),
+              style: "caption", color: "muted" },
+          ] },
+          { type: "IconButton", key: "colDel-" + serieKey("", n), icon: "delete",
+            labelText: "Borrar colección", labelTextEn: "Delete collection",
+            onPressed: { event: "colDel", arg: n } },
+        ] }] };
+    }) });
+  } else {
+    seccionCols.push({ type: "Text",
+      text: "Sin colecciones todavía: crea una con nombre («Mis mangas de terror», «Los que releo»…) y añádeles series desde su página con «Añadir a colección».",
+      textEn: "No collections yet: create one with a name and add series from their page with «Add to collection».",
+      style: "caption", color: "muted", padding: 16 });
+  }
   return { type: "SingleChildScrollView", key: "estBody", children: [{ type: "Column", children: [
-    { type: "Card", key: "estCols", flush: true,
-      onTap: { event: "colsOpen" },
-      children: [{ type: "Row", padding: 16, gap: 12, children: [
-        { type: "Icon", name: "list", color: "muted" },
-        { type: "Column", flex: 1, gap: 4, crossAxisAlignment: "start", children: [
-          { type: "Text", text: "Mis colecciones (" + nCols + ")",
-            textEn: "My collections (" + nCols + ")", style: "h4" },
-          { type: "Text", text: "Listas con nombre: terror, los que releo… Añade series desde su página con «Añadir a colección».",
-            textEn: "Named lists: horror, re-reads… Add series from their page with «Add to collection».",
-            style: "caption", color: "muted" },
-        ] },
-        { type: "Icon", name: "arrow_forward", color: "muted" },
-      ] }] },
+    { type: "Text", text: "Mis favoritos (" + mf.length + ")",
+      textEn: "My favourites (" + mf.length + ")", style: "h3", padding: 16 },
     mf.length
       ? { type: "ListView", key: "gridFavsEst", columns: { compact: 3, medium: 4, expanded: 6 },
           padding: 16,
@@ -11073,7 +11095,7 @@ function estanteriaBody() {
             textEn: "Open a series and tap the star to save it here.",
             style: "caption", color: "muted", padding: 16 },
         ] },
-  ] }] };
+  ].concat(seccionCols) }] };
 }
 
 // RANKINGS: los mangas del momento según AniList (la misma casa de
@@ -11650,6 +11672,7 @@ async function alBuscar(q, page, order, conRuta, anadir, genero) {
   for (let i = 0; i < AL_ORDEN.length; i++) if (AL_ORDEN[i][0] === ord) ordTxt = AL_ORDEN[i][1];
   // v0.4.61 — honestidad del tope: si ya se llegó a ANI_TOPE, no se
   // ofrece otro «Cargar más» que no traiga nada.
+
   const hasNextPag = !!(j && j.data && j.data.Page && j.data.Page.pageInfo && j.data.Page.pageInfo.hasNextPage);
   const lleno = items.length >= ANI_TOPE;
   // v0.4.4 — con el guardián: si no se puede guardar, se avisa al
@@ -11676,7 +11699,6 @@ async function alBuscar(q, page, order, conRuta, anadir, genero) {
 // gustó tu serie, qué le gustó — la voz de miles de lectores reales,
 // no un parecido de géneros) y (2) los géneros y tags que más se
 // repiten entre sus series, para buscar series populares que los
-
 // compartan (con y sin +18: la persona lo eligió así). Tocar una
 // sugerencia abre el MISMO flujo de la sección AniList: se busca en
 // su fuente con todos los nombres y se vincula exacta. Sin series
@@ -12851,6 +12873,7 @@ async function idsPorTitulo(titulo) {
         const nt = normTituloMD(nombres[t]);
         if (!nt) continue;
         if (nt === q) { p = 3; break; }
+
         if (nt.length >= 10 && q.length >= 10 && (nt.indexOf(q) >= 0 || q.indexOf(nt) >= 0)) p = Math.max(p, 2);
       }
       if (p > mejorP) { mejorP = p; mejor = m; empate = false; }
@@ -12877,7 +12900,6 @@ async function idsPorTitulo(titulo) {
         if (!s || s.length < 2 || s === titulo) return;
         const nq = normTituloMD(s);
         if (nq && nq === q2) return;
-
         for (let c = 0; c < nombres.length; c++) {
           if (nombres[c] === s) return;
           const nc = normTituloMD(nombres[c]);
