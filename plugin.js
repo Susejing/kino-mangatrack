@@ -1097,7 +1097,7 @@
 // Las dos son aditivas: un Kino más antiguo lo ignora y sigue con la
 // tira vertical de siempre, sin queja ni rechazo.
 
-const VERSION = "0.4.120";
+const VERSION = "0.4.121";
 const BASE = "https://www.leercapitulo.co";   // base de los helpers de LeerCapitulo
 // Capítulos que se muestran a la vez en el detalle de una serie (una
 // "ventana"): el estado de una pantalla de Kino admite 64 KB y una
@@ -9683,19 +9683,29 @@ export async function screenEvent(ev) {
     if (name === "mtTab") {
       const nuevo = (ev.value === "estanteria" || ev.value === "rankings" || ev.value === "yo") ? String(ev.value) : "inicio";
       if (nuevo === "rankings" && !Array.isArray(state.rankDatos) && !state.rankError) {
-        return await rankCargar(state, "POPULARITY_DESC", 1, []);
+        return await rankCargar(state, "POPULARITY_DESC", 1, [], state.rankQ || "", state.rankGenero || "");
       }
       return { state: Object.assign({}, state, { mtTab: nuevo }) };
     }
     if (name === "rankReintentar") {
-      return await rankCargar(state, state.rankOrden || "POPULARITY_DESC", 1, []);
+      return await rankCargar(state, state.rankOrden || "POPULARITY_DESC", 1, [], state.rankQ || "", state.rankGenero || "");
     }
     if (name === "rankOrden") {
-      return await rankCargar(state, String(ev.value || "POPULARITY_DESC"), 1, []);
+      return await rankCargar(state, String(ev.value || "POPULARITY_DESC"), 1, [], state.rankQ || "", state.rankGenero || "");
+    }
+    if (name === "rankGenero") {
+      return await rankCargar(state, state.rankOrden || "POPULARITY_DESC", 1, [], state.rankQ || "", String(ev.value || ""));
+    }
+    if (name === "rankSearch") {
+      // v0.4.121 — el buscador de la sección AniList, ahora en Rankings.
+      const q = String((ev.value && (ev.value.rankQ || ev.value.q)) || "").trim();
+      if (!q) return { toast: "Escribe un título." };
+      return await rankCargar(state, state.rankOrden || "POPULARITY_DESC", 1, [], q, state.rankGenero || "");
     }
     if (name === "rankMas") {
       return await rankCargar(state, state.rankOrden || "POPULARITY_DESC",
-        (parseInt(state.rankPag, 10) || 1) + 1, Array.isArray(state.rankDatos) ? state.rankDatos : []);
+        (parseInt(state.rankPag, 10) || 1) + 1, Array.isArray(state.rankDatos) ? state.rankDatos : [],
+        state.rankQ || "", state.rankGenero || "");
     }
     if (name === "rankAbrir") {
       // El mismo flujo de AniList/Para ti: tocar busca la serie en la
@@ -10461,6 +10471,7 @@ export async function screenEvent(ev) {
     if (name === "tiraReinicia") {
       // El botoncito «◀ Volver a la página 1» de la tira retomada: se
       // vuelve a dibujar el capítulo completo desde arriba.
+
       const r = state.reader;
       if (!r) return null;
       return { state: { reader: { images: r.images, idx: r.idx, tk: r.tk,
@@ -10474,7 +10485,6 @@ export async function screenEvent(ev) {
       // activa (Hitomi con sus nozomi/B-tree, TMO/NHentai/ExHentai con
       // su buscador web). El desplegable de sección no existe aquí.
       if (modo18On()) {
-
         const f18 = fuente18Activa();
         let res18 = [];
         try {
@@ -11121,10 +11131,23 @@ function rankCard(m, pos) {
 
 function rankingsBody(state) {
   const hijos = [
-    { type: "Text", text: "Los mangas del momento, según AniList. Toca uno para buscarlo en tu fuente y abrirlo.",
-      textEn: "The manga of the moment, by AniList. Tap one to search it in your source and open it.",
+    { type: "Text", text: state.rankQ
+      ? "Resultados de AniList para «" + state.rankQ + "». Toca uno para buscarlo en tu fuente y abrirlo."
+      : "Los mangas del momento, según AniList. Toca uno para buscarlo en tu fuente y abrirlo.",
+      textEn: state.rankQ
+      ? "AniList results for «" + state.rankQ + "». Tap one to search it in your source and open it."
+      : "The manga of the moment, by AniList. Tap one to search it in your source and open it.",
       style: "caption", color: "muted", padding: 16 },
+    // v0.4.121 — el buscador y el filtro de género de la sección AniList,
+    // ahora también aquí (el pedido del teléfono).
+    { type: "Form", key: "rankForm", onSubmitted: "rankSearch", gap: 8, padding: 16, children: [
+      { type: "TextField", key: "rankQ", kind: "search", value: state.rankQ || "",
+        labelText: "Título en AniList", labelTextEn: "AniList title",
+        hintText: "P. ej. one piece", hintEn: "e.g. one piece" },
+      { type: "ElevatedButton", icon: "search", labelText: "Buscar", labelTextEn: "Search", submit: true },
+    ] },
     { type: "Row", gap: 8, padding: 16, children: [
+      catDrop("Género", "rankGenero", AL_GENEROS, state.rankGenero || "", "rankGenero"),
       catDrop("Ordenar", "rankOrden", AL_ORDEN, state.rankOrden || "POPULARITY_DESC", "rankOrden"),
     ] },
   ];
@@ -11155,13 +11178,14 @@ function rankingsBody(state) {
   return { type: "SingleChildScrollView", key: "rankBody", children: [{ type: "Column", children: hijos }] };
 }
 
-// La carga de rankings: una página de AniList, unida a lo que ya había
-// (sin repetidos), guardada en el estado. Si la PRIMERA página falla, el
-// aviso viaja en rankError; si falla una siguiente, el aviso es un toast
-// y lo que ya había se queda.
-async function rankCargar(state, orden, pagina, previos) {
+// La carga de rankings: una página de AniList (con búsqueda y género
+// desde la 0.4.121), unida a lo que ya había (sin repetidos), guardada
+// en el estado. Si la PRIMERA página falla, el aviso viaja en
+// rankError; si falla una siguiente, el aviso es un toast y lo que ya
+// había se queda.
+async function rankCargar(state, orden, pagina, previos, q, genero) {
   try {
-    const j = await alJson("", pagina, orden || "POPULARITY_DESC", "");
+    const j = await alJson(q || "", pagina, orden || "POPULARITY_DESC", genero || "");
     const nuevos = alItemsDe(j);
     const vistos = {};
     const items = (previos || []).concat(nuevos)
@@ -11170,6 +11194,7 @@ async function rankCargar(state, orden, pagina, previos) {
     const has = !!(j && j.data && j.data.Page && j.data.Page.pageInfo && j.data.Page.pageInfo.hasNextPage);
     return { state: Object.assign({}, state, { mtTab: "rankings",
       rankDatos: items, rankOrden: orden || "POPULARITY_DESC", rankPag: pagina,
+      rankQ: q || "", rankGenero: genero || "",
       rankHas: has, rankError: false }) };
   } catch (e) {
     if (pagina > 1 && Array.isArray(previos) && previos.length) {
@@ -11635,6 +11660,7 @@ function anilistTree(a) {
           { type: "Text", text: "Sin resultados en AniList.", textEn: "No AniList results.",
             color: "muted", padding: 16 },
         hasNext ? { type: "ElevatedButton", key: "alMore", icon: "expand_more",
+
           labelText: "Cargar más", labelTextEn: "Load more", onPressed: "alMore" } : null,
       ].filter(Boolean) }] },
   };
@@ -11672,7 +11698,6 @@ async function alBuscar(q, page, order, conRuta, anadir, genero) {
   for (let i = 0; i < AL_ORDEN.length; i++) if (AL_ORDEN[i][0] === ord) ordTxt = AL_ORDEN[i][1];
   // v0.4.61 — honestidad del tope: si ya se llegó a ANI_TOPE, no se
   // ofrece otro «Cargar más» que no traiga nada.
-
   const hasNextPag = !!(j && j.data && j.data.Page && j.data.Page.pageInfo && j.data.Page.pageInfo.hasNextPage);
   const lleno = items.length >= ANI_TOPE;
   // v0.4.4 — con el guardián: si no se puede guardar, se avisa al
@@ -12836,6 +12861,7 @@ function normTituloMD(s) {
 // guarda en el almacén para no repetir la búsqueda. Solo devuelve ids
 // si el parecido es claro: ante la duda, nada — AniTrack seguirá con
 // su búsqueda por título, como siempre, y nunca se marca una serie
+
 // equivocada.
 // Título sin los adornos que ponen las fuentes al final — «(Sin
 // Censura)», «(Novela)»… — para buscar en MangaDex como la guarda la
@@ -12873,7 +12899,6 @@ async function idsPorTitulo(titulo) {
         const nt = normTituloMD(nombres[t]);
         if (!nt) continue;
         if (nt === q) { p = 3; break; }
-
         if (nt.length >= 10 && q.length >= 10 && (nt.indexOf(q) >= 0 || q.indexOf(nt) >= 0)) p = Math.max(p, 2);
       }
       if (p > mejorP) { mejorP = p; mejor = m; empate = false; }
