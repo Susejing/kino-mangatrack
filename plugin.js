@@ -939,6 +939,7 @@
 // modo páginas nada cambia: ya retomaba.
 // v0.4.13 — entra Mangas.in (m440.in): otra fuente en español con su
 // propio quiste: la lista de capítulos NO viene en la página, llega
+
 // CIFRADA (AES, la receta de CryptoJS) y la llave vive en un script
 // del sitio que va cambiando. El plugin descifra la lista dentro de
 // sí mismo (AES a mano, sin depender de nada del entorno), con la
@@ -1096,7 +1097,7 @@
 // Las dos son aditivas: un Kino más antiguo lo ignora y sigue con la
 // tira vertical de siempre, sin queja ni rechazo.
 
-const VERSION = "0.4.118";
+const VERSION = "0.4.119";
 const BASE = "https://www.leercapitulo.co";   // base de los helpers de LeerCapitulo
 // Capítulos que se muestran a la vez en el detalle de una serie (una
 // "ventana"): el estado de una pantalla de Kino admite 64 KB y una
@@ -2139,6 +2140,7 @@ async function msPrecarga(items, n) {
 // 24 hex: no choca con ninguna otra fuente). Gotchas de la casa: pide
 // cabeceras de navegador (sin ellas hay 403, issue #246 de keiyoushi),
 // el parámetro de búsqueda es «keyword» (name/query/search/title se
+
 // IGNORAN, verificado) y portadas/páginas viven en CDN rotativos de la
 // familia *.poke-black-and-white.net / *.red-and-blue.net (declarados
 // con comodín en el manifiesto).
@@ -3339,6 +3341,7 @@ async function hnCatalogo(cat, page) {
 function hnBloqueDeHtml(html, gidDefault) {
   const tA = html.match(/<h1[^>]*class="[^"]*lillie[^"]*"[^>]*>\s*<a[^>]*href="([^"]+)"[^>]*>([\s\S]*?)<\/a>/i);
   if (!tA) return null;
+
   const gidM = String(tA[1] || "").match(/-(\d+)\.html/);
   const gid = gidM ? gidM[1] : String(gidDefault || "");
   const title = clean(tA[2].replace(/<[^>]*>/g, " "));
@@ -4539,6 +4542,7 @@ function seriesMeta(html) {
   GENEROS.forEach(function (p) { if (p[0]) slugALabel[p[0]] = p[1]; });
   const generos = generosLimpia(halladosLC.map(function (x) {
     let slug = "";
+
     try { slug = decodeURIComponent(x[1]); } catch (eD) { slug = x[1]; }
     return slugALabel[slug] || clean(x[2].replace(/<[^>]*>/g, " "));
   }));
@@ -5047,7 +5051,7 @@ async function vigiaUnUrl(url) {
 // colecciones desde la 0.4.88), red barata, el mapa
 // "vigia" del almacén y la campana. Nada de módulos ni pantallas: si el
 // turno lo corta Kino (20 s), el siguiente turno retoma la rotación.
-export async function job(ctx) {
+async function job(ctx) {
   await null;
   const manual = !!(ctx && ctx.reason === "manual");
   // La campana no existe en Kinos viejos: sin ella el turno solo siembra.
@@ -5738,6 +5742,7 @@ function readerImagesDe(f, html) {
 const MD_API = "https://api.mangadex.org";
 const MD_CDN = "https://uploads.mangadex.org";
 const MAX_CAPS_MD = 300;
+
 
 async function mdJson(path) {
   // v0.4.73 — MangaDex también amaneció negado por el almacén de hosts
@@ -6939,6 +6944,7 @@ function msActualizadosHome(h, max) {
 
 // El buscador de Mangas.in es un servicio JSON (/search?q=…):
 // devuelve sugerencias {value: título, data: slug}. El sitio exige
+
 // al menos 3 caracteres: con menos no responde nada.
 async function msBuscar(q) {
   const qq = String(q || "").trim();
@@ -8139,6 +8145,7 @@ async function homeTree() {
     }
     }
   }
+
   const vp = {};
   populares = populares.filter((x) => (!vp[x.url] && (vp[x.url] = 1)));
   const vr = {};
@@ -8934,7 +8941,7 @@ function searchTree(state) {
 // hasta 300 caracteres; los datos personales jamás se tocan.
 // v0.4.104 — EXPORTADA: la guía exige el export action cuando el
 // manifiesto declara un setting type "action".
-export async function action(key) {
+async function action(key) {
   if (key === "vaciarCache") {
     const n = purgaCaches("ajustes");
     return { message: n > 0
@@ -9279,6 +9286,7 @@ async function cargarCatalogo(cat, page, conRuta) {
     log("catálogo " + f.nombre + ": la pág. " + page1 + " no trajo series nuevas; fin de la lista");
   }
   if (mas === undefined || mas === null) mas = nuevos.length > 0 && !sinNuevas;
+
   const capLleno = sinNuevas && nuevos.length > 0 && items.length >= CAT_ALMACEN;
   // v0.4.3 — la ventana salta a lo recién cargado: tras "Cargar más" se
   // ven las últimas CAT_TOPE series y "‹ / ›" recorre las más viejas.
@@ -9509,7 +9517,7 @@ function routeUrl(r) {
   return String((r.params && r.params.url) || (r.args && r.args.url) || r.url || "");
 }
 
-export async function screen(ev) {
+async function screen(ev) {
   const state = (ev && ev.state) || {};
   const route = (ev && ev.route) || { name: "home" };
   try {
@@ -9552,19 +9560,36 @@ export async function screen(ev) {
     return errorTree((e && e.userMessage) ||
       ("No se pudo cargar (" + ((e && e.code) || "error") + ")."));
   }
-  // v0.4.72 — el Inicio también viaja con red de seguridad: si algo de
-  // su árbol falla (una fuente caída, un dato sucio), la pantalla
-  // muestra su aviso con botón Reintentar en vez de la pantalla muerta
-  // del teléfono («no pudo mostrar esta pantalla», captura del 19 nov).
+  // v0.4.119 «LA CASA EN CUATRO PESTAÑAS»: la barra de abajo del modelo
+  // AniJing llega a MangaTrack: Inicio | Estantería | Rankings | Mi espacio.
+  // El Inicio queda EXACTO (sus rieles y su red de seguridad); la
+  // Estantería junta favoritos y colecciones; Rankings trae los mangas
+  // del momento según AniList (tocar abre el mismo flujo de vinculación:
+  // se busca la serie en tu fuente); Mi espacio reúne el perfil: cuentas,
+  // colecciones, nube, AniList y fuentes. La barra de arriba no cambia:
+  // selector de fuente, 18+ y lupa viven igual en todas las pestañas.
+  const tab = (state.mtTab === "estanteria" || state.mtTab === "rankings" || state.mtTab === "yo") ? state.mtTab : "inicio";
   let body = null;
-  try {
-    body = await homeTree();
-  } catch (eHom) {
-    log("error en el Inicio: " + ((eHom && eHom.message) || eHom));
-    body = errorTree((eHom && eHom.userMessage) ||
-      "No se pudo cargar el Inicio de " + fuenteActiva().nombre + ".");
+  if (tab === "estanteria") {
+    body = estanteriaBody();
+  } else if (tab === "rankings") {
+    body = rankingsBody(state);
+  } else if (tab === "yo") {
+    body = yoBody();
+  } else {
+    // v0.4.72 — el Inicio también viaja con red de seguridad: si algo de
+    // su árbol falla (una fuente caída, un dato sucio), la pantalla
+    // muestra su aviso con botón Reintentar en vez de la pantalla muerta
+    // del teléfono («no pudo mostrar esta pantalla», captura del 19 nov).
+    try {
+      body = await homeTree();
+    } catch (eHom) {
+      log("error en el Inicio: " + ((eHom && eHom.message) || eHom));
+      body = errorTree((eHom && eHom.userMessage) ||
+        "No se pudo cargar el Inicio de " + fuenteActiva().nombre + ".");
+    }
   }
-  return {
+  const casa = {
     type: "Scaffold",
     // v0.4.34 — el selector de fuentes de las apps de lectura: el
     // título de la barra admite una fila de nodos, así que el nombre
@@ -9600,15 +9625,28 @@ export async function screen(ev) {
           labelText: "Buscar", labelTextEn: "Search", onPressed: { event: "goSearch" } },
       ] },
     body: body,
-    // v0.4.21 — el corazón flotante de las colecciones: discreto (sin
-    // etiqueta), en el lado derecho, siempre a un toque del Inicio.
-    floatingActionButton: { type: "FloatingActionButton", key: "fabCols", icon: "heart",
-      tooltip: "Mis colecciones", tooltipEn: "My collections",
-      onPressed: { event: "colsOpen" } },
+    // v0.4.119 — la barra de abajo: cuatro pestañas, el modelo de la casa.
+    bottomNavigationBar: { type: "NavigationBar",
+      items: [
+        { key: "inicio", icon: "home", label: "Inicio", labelEn: "Home" },
+        { key: "estanteria", icon: "bookmark", label: "Estantería", labelEn: "Shelf" },
+        { key: "rankings", icon: "star", label: "Rankings", labelEn: "Rankings" },
+        { key: "yo", icon: "person", label: "Mi espacio", labelEn: "My space" },
+      ],
+      value: tab,
+      onChanged: "mtTab" },
   };
+  // v0.4.21/0.4.119 — el corazón flotante de las colecciones SOLO en el
+  // Inicio: en la Estantería su tarjeta fija hace el mismo papel.
+  if (tab === "inicio") {
+    casa.floatingActionButton = { type: "FloatingActionButton", key: "fabCols", icon: "heart",
+      tooltip: "Mis colecciones", tooltipEn: "My collections",
+      onPressed: { event: "colsOpen" } };
+  }
+  return casa;
 }
 
-export async function screenEvent(ev) {
+async function screenEvent(ev) {
   const name = ev.name;
   const state = ev.state || {};
   try {
@@ -9646,6 +9684,33 @@ export async function screenEvent(ev) {
     }
     if (name === "goSearch") return { route: { push: "search" } };
     if (name === "favsOpen") return { route: { push: "favs" } };
+    // v0.4.119 — la barra de abajo: Inicio | Estantería | Rankings | Mi espacio.
+    if (name === "mtTab") {
+      const nuevo = (ev.value === "estanteria" || ev.value === "rankings" || ev.value === "yo") ? String(ev.value) : "inicio";
+      if (nuevo === "rankings" && !Array.isArray(state.rankDatos) && !state.rankError) {
+        return await rankCargar(state, "POPULARITY_DESC", 1, []);
+      }
+      return { state: Object.assign({}, state, { mtTab: nuevo }) };
+    }
+    if (name === "rankReintentar") {
+      return await rankCargar(state, state.rankOrden || "POPULARITY_DESC", 1, []);
+    }
+    if (name === "rankOrden") {
+      return await rankCargar(state, String(ev.value || "POPULARITY_DESC"), 1, []);
+    }
+    if (name === "rankMas") {
+      return await rankCargar(state, state.rankOrden || "POPULARITY_DESC",
+        (parseInt(state.rankPag, 10) || 1) + 1, Array.isArray(state.rankDatos) ? state.rankDatos : []);
+    }
+    if (name === "rankAbrir") {
+      // El mismo flujo de AniList/Para ti: tocar busca la serie en la
+      // fuente y la persona confirma la correcta (alVincularFlujo).
+      const items = Array.isArray(state.rankDatos) ? state.rankDatos : [];
+      const id = parseInt(String(ev.arg || ""), 10) || 0;
+      const m = items.filter(function (x) { return x && x.id === id; })[0];
+      if (!m) return { toast: "Esa serie ya no está en la lista: toca Reintentar." };
+      return await alVincularFlujo(m);
+    }
     // v0.4.49 — la nube propia y las reseñas.
     if (name === "syncAbrir") return { route: { push: "sync" } };
     if (name === "resenaAbrir") return { route: { push: "resena" } };
@@ -10410,6 +10475,7 @@ export async function screenEvent(ev) {
     if (name === "search") {
       const q = String((ev.value && ev.value.q) || "").trim();
       if (!q) return { toast: "Escribe un título." };
+
       // v0.4.105 — en modo 18+ la búsqueda le pregunta a la fuente 18+
       // activa (Hitomi con sus nozomi/B-tree, TMO/NHentai/ExHentai con
       // su buscador web). El desplegable de sección no existe aquí.
@@ -10971,6 +11037,187 @@ function favCard(it) {
   };
 }
 
+// ------------------------- v0.4.119 «LA CASA EN CUATRO PESTAÑAS»
+// La barra de abajo (modelo AniJing) necesita el cuerpo de cada pestaña.
+// Todas viven en la MISMA pantalla del home (route "home") y cambian con
+// state.mtTab vía el evento "mtTab": así el estado viaja intacto y las
+// rutas de siempre (detalle, lector, catálogo…) siguen empujándose igual.
+
+// ESTANTERÍA: los favoritos de siempre, con la puerta a las colecciones.
+function estanteriaBody() {
+  const mf = favs();
+  const cs = cols();
+  const nCols = Object.keys(cs).length;
+  return { type: "SingleChildScrollView", key: "estBody", children: [{ type: "Column", children: [
+    { type: "Card", key: "estCols", flush: true,
+      onTap: { event: "colsOpen" },
+      children: [{ type: "Row", padding: 16, gap: 12, children: [
+        { type: "Icon", name: "list", color: "muted" },
+        { type: "Column", flex: 1, gap: 4, crossAxisAlignment: "start", children: [
+          { type: "Text", text: "Mis colecciones (" + nCols + ")",
+            textEn: "My collections (" + nCols + ")", style: "h4" },
+          { type: "Text", text: "Listas con nombre: terror, los que releo… Añade series desde su página con «Añadir a colección».",
+            textEn: "Named lists: horror, re-reads… Add series from their page with «Add to collection».",
+            style: "caption", color: "muted" },
+        ] },
+        { type: "Icon", name: "arrow_forward", color: "muted" },
+      ] }] },
+    mf.length
+      ? { type: "ListView", key: "gridFavsEst", columns: { compact: 3, medium: 4, expanded: 6 },
+          padding: 16,
+          items: mf.map(function (it) { return favCard(it); }) }
+      : { type: "Column", children: [
+          { type: "emptyState", icon: "bookmark", title: "Tu estantería está vacía.",
+            titleEn: "Your shelf is empty." },
+          { type: "Text", text: "Abre una serie y toca la estrella para guardarla aquí.",
+            textEn: "Open a series and tap the star to save it here.",
+            style: "caption", color: "muted", padding: 16 },
+        ] },
+  ] }] };
+}
+
+// RANKINGS: los mangas del momento según AniList (la misma casa de
+// «Para ti» y de la búsqueda en AniList). Los datos viajan en el estado
+// (rankDatos); la carga la dispara el evento "mtTab" al entrar a la
+// pestaña, y "rankMas" / "rankOrden" / "rankReintentar" la siguen.
+const RANK_TOPE = 240;
+
+function rankCard(m, pos) {
+  const titulo = alTitulo(m);
+  const notaTxt = (m.nota === null || m.nota === undefined) ? "-" : (m.nota / 10).toFixed(1);
+  return { type: "Card", key: "rk-" + m.id, flush: true,
+    onTap: { event: "rankAbrir", arg: String(m.id) },
+    children: [
+      { type: "Image", url: m.cover, aspect: "2:3", fit: "cover", focus: "top", alt: titulo, altEn: titulo,
+        fallback: { type: "Column", padding: 16, crossAxisAlignment: "center",
+          children: [{ type: "Icon", name: "list", color: "muted" }] } },
+      textoTitulo(titulo),
+      { type: "Text", text: "#" + pos + " · ★ " + notaTxt,
+        textEn: "#" + pos + " · ★ " + notaTxt, style: "caption", maxLines: 1, color: "muted", padding: 8 },
+    ] };
+}
+
+function rankingsBody(state) {
+  const hijos = [
+    { type: "Text", text: "Los mangas del momento, según AniList. Toca uno para buscarlo en tu fuente y abrirlo.",
+      textEn: "The manga of the moment, by AniList. Tap one to search it in your source and open it.",
+      style: "caption", color: "muted", padding: 16 },
+    { type: "Row", gap: 8, padding: 16, children: [
+      catDrop("Ordenar", "rankOrden", AL_ORDEN, state.rankOrden || "POPULARITY_DESC", "rankOrden"),
+    ] },
+  ];
+  if (state.rankError) {
+    hijos.push({ type: "emptyState", icon: "warning", title: "Rankings no disponibles",
+      titleEn: "Rankings unavailable",
+      text: "AniList no respondió (aviso " + String(state.rankError) + "). Revisa tu conexión y vuelve a probar.",
+      textEn: "AniList did not answer (code " + String(state.rankError) + "). Check your connection and try again." });
+    hijos.push({ type: "ElevatedButton", key: "rankRetry", icon: "refresh",
+      labelText: "Reintentar", labelTextEn: "Retry", onPressed: "rankReintentar" });
+  } else if (!Array.isArray(state.rankDatos)) {
+    hijos.push({ type: "Skeleton", shape: "block", height: 160 });
+    hijos.push({ type: "Skeleton", shape: "block", height: 160 });
+  } else if (!state.rankDatos.length) {
+    hijos.push({ type: "emptyState", icon: "star", title: "Sin datos ahora mismo",
+      titleEn: "No data right now",
+      text: "AniList no trajo la lista. Vuelve a probar en un rato.",
+      textEn: "AniList returned nothing. Try again later." });
+  } else {
+    hijos.push({ type: "ListView", key: "gridRank", columns: { compact: 3, medium: 4, expanded: 6 },
+      padding: 16,
+      items: state.rankDatos.map(function (m, i) { return rankCard(m, i + 1); }) });
+    if (state.rankHas && state.rankDatos.length < RANK_TOPE) {
+      hijos.push({ type: "ElevatedButton", key: "rankMore", icon: "expand_more",
+        labelText: "Cargar más", labelTextEn: "Load more", onPressed: "rankMas" });
+    }
+  }
+  return { type: "SingleChildScrollView", key: "rankBody", children: [{ type: "Column", children: hijos }] };
+}
+
+// La carga de rankings: una página de AniList, unida a lo que ya había
+// (sin repetidos), guardada en el estado. Si la PRIMERA página falla, el
+// aviso viaja en rankError; si falla una siguiente, el aviso es un toast
+// y lo que ya había se queda.
+async function rankCargar(state, orden, pagina, previos) {
+  try {
+    const j = await alJson("", pagina, orden || "POPULARITY_DESC", "");
+    const nuevos = alItemsDe(j);
+    const vistos = {};
+    const items = (previos || []).concat(nuevos)
+      .filter(function (x) { return x && !vistos[x.id] && (vistos[x.id] = 1); })
+      .slice(0, RANK_TOPE);
+    const has = !!(j && j.data && j.data.Page && j.data.Page.pageInfo && j.data.Page.pageInfo.hasNextPage);
+    return { state: Object.assign({}, state, { mtTab: "rankings",
+      rankDatos: items, rankOrden: orden || "POPULARITY_DESC", rankPag: pagina,
+      rankHas: has, rankError: false }) };
+  } catch (e) {
+    if (pagina > 1 && Array.isArray(previos) && previos.length) {
+      return { state: Object.assign({}, state, { mtTab: "rankings", rankHas: false }),
+        toast: "No llegó la página " + pagina + " (" + ((e && e.code) || "error") + ")." };
+    }
+    return { state: Object.assign({}, state, { mtTab: "rankings",
+      rankError: (e && e.code) || "network", rankDatos: null }) };
+  }
+}
+
+// MI ESPACIO: el perfil. Cuentas de un vistazo (favoritos, colecciones,
+// capítulos leídos, reseñas) y las puertas a todo lo de la casa.
+function yoStat(icono, n, etiqueta, etiquetaEn) {
+  return { type: "Card", variant: "outlined", flex: 1,
+    children: [{ type: "Column", gap: 4, padding: 12, crossAxisAlignment: "center", children: [
+      { type: "Icon", name: icono, color: "muted" },
+      { type: "Text", text: String(n), textEn: String(n), style: "h3" },
+      { type: "Text", text: etiqueta, textEn: etiquetaEn, style: "caption", color: "muted", maxLines: 1 },
+    ] }] };
+}
+
+function yoPuerta(key, icono, titulo, tituloEn, sub, subEn, evento) {
+  return { type: "Card", key: key, flush: true, onTap: { event: evento },
+    children: [{ type: "Row", padding: 16, gap: 12, children: [
+      { type: "Icon", name: icono, color: "muted" },
+      { type: "Column", flex: 1, gap: 4, crossAxisAlignment: "start", children: [
+        { type: "Text", text: titulo, textEn: tituloEn, style: "h4" },
+        { type: "Text", text: sub, textEn: subEn, style: "caption", color: "muted" },
+      ] },
+      { type: "Icon", name: "arrow_forward", color: "muted" },
+    ] }] };
+}
+
+function yoBody() {
+  const nFavs = favs().length;
+  const nCols = Object.keys(cols()).length;
+  const nCaps = Object.keys(hist()).length;
+  const nRes = Object.keys(resenas()).length;
+  const tg = tgCfg();
+  return { type: "SingleChildScrollView", key: "yoBody", children: [{ type: "Column", children: [
+    { type: "Row", gap: 8, padding: 16, children: [
+      yoStat("star", nFavs, "Favoritos", "Favourites"),
+      yoStat("list", nCols, "Colecciones", "Collections"),
+      yoStat("schedule", nCaps, "Capítulos", "Chapters"),
+      yoStat("edit", nRes, "Reseñas", "Reviews"),
+    ] },
+    yoPuerta("yoCols", "list", "Mis colecciones", "My collections",
+      "Tus listas con nombre y sus series", "Your named lists and their series", "colsOpen"),
+    yoPuerta("yoSync", "sync", "Sincronizar", "Sync",
+      tg && tg.on && tg.chatId > 0
+        ? "Nube activa en tu chat de Telegram" + (tg.chatName ? " (" + tg.chatName + ")" : "")
+        : "Respalda favoritos, reseñas, colecciones e historial en tu chat de Telegram",
+      tg && tg.on && tg.chatId > 0
+        ? "Cloud active on your Telegram chat" + (tg.chatName ? " (" + tg.chatName + ")" : "")
+        : "Back up favourites, reviews, collections and history to your Telegram chat",
+      "syncAbrir"),
+    yoPuerta("yoAni", "heart", "Mi AniList", "My AniList",
+      "Tu cuenta: leyendo, pendiente, completos… y colecciones vivas", "Your account: reading, planned, completed… and live collections", "miAniSeccion"),
+    yoPuerta("yoFuentes", "language", "Fuentes del Inicio", "Home sources",
+      "Cambia la fuente de los rieles del Inicio", "Switch the source of the Home rails", "fuentesOpen"),
+    yoPuerta("yoFuentes18", "lock", "Fuentes 18+", "18+ sources",
+      modo18On() ? "Activadas: " + fuente18Activa().nombre : "Apagadas: actívalas aquí cuando quieras",
+      modo18On() ? "On: " + fuente18Activa().nombre : "Off: turn them on here", "fuente18Open"),
+    { type: "Text", text: "MangaTrack v" + VERSION + " · GPL-3.0 · hecho para Kino",
+      textEn: "MangaTrack v" + VERSION + " · GPL-3.0 · built for Kino",
+      style: "caption", color: "muted", padding: 16 },
+  ] }] };
+}
+
 function favsTree() {
   const mf = favs();
   return {
@@ -11429,6 +11676,7 @@ async function alBuscar(q, page, order, conRuta, anadir, genero) {
 // gustó tu serie, qué le gustó — la voz de miles de lectores reales,
 // no un parecido de géneros) y (2) los géneros y tags que más se
 // repiten entre sus series, para buscar series populares que los
+
 // compartan (con y sin +18: la persona lo eligió así). Tocar una
 // sugerencia abre el MISMO flujo de la sección AniList: se busca en
 // su fuente con todos los nombres y se vincula exacta. Sin series
@@ -12629,6 +12877,7 @@ async function idsPorTitulo(titulo) {
         if (!s || s.length < 2 || s === titulo) return;
         const nq = normTituloMD(s);
         if (nq && nq === q2) return;
+
         for (let c = 0; c < nombres.length; c++) {
           if (nombres[c] === s) return;
           const nc = normTituloMD(nombres[c]);
@@ -13184,3 +13433,4 @@ async function cargarSerie(url, conRuta) {
 
 
 
+module.exports = { screen, screenEvent, action, job, VERSION, FUENTES, FUENTES18, fuentePorId, fuente18PorId, fuenteActiva, fuente18Activa, fuenteVista, fuenteDeUrl, modo18On, homeTree, home18Tree, fuentesTree, fuentes18Tree, railOf, cargarSerie, abrirCapitulo, avisarAnitrack, vigiaUnUrl, hnNozomi, hnCardsDeGids, hnBuscar, hnSerie, hnImages, thHome, thBuscar, thSerie, thImages, nnLista, nnBuscar, nnSerie, nnImages, exHome, cargarCatalogo, cargarRiel, exBuscar, exSerie, exImages, setJson, imgHeadersDeUrl, purgaCaches, sha256H, b64Bytes };
