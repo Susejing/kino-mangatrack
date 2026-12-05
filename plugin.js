@@ -5051,7 +5051,7 @@ async function vigiaUnUrl(url) {
 // colecciones desde la 0.4.88), red barata, el mapa
 // "vigia" del almacén y la campana. Nada de módulos ni pantallas: si el
 // turno lo corta Kino (20 s), el siguiente turno retoma la rotación.
-async function job(ctx) {
+export async function job(ctx) {
   await null;
   const manual = !!(ctx && ctx.reason === "manual");
   // La campana no existe en Kinos viejos: sin ella el turno solo siembra.
@@ -8941,7 +8941,7 @@ function searchTree(state) {
 // hasta 300 caracteres; los datos personales jamás se tocan.
 // v0.4.104 — EXPORTADA: la guía exige el export action cuando el
 // manifiesto declara un setting type "action".
-async function action(key) {
+export async function action(key) {
   if (key === "vaciarCache") {
     const n = purgaCaches("ajustes");
     return { message: n > 0
@@ -9517,7 +9517,7 @@ function routeUrl(r) {
   return String((r.params && r.params.url) || (r.args && r.args.url) || r.url || "");
 }
 
-async function screen(ev) {
+export async function screen(ev) {
   const state = (ev && ev.state) || {};
   const route = (ev && ev.route) || { name: "home" };
   try {
@@ -9646,7 +9646,7 @@ async function screen(ev) {
   return casa;
 }
 
-async function screenEvent(ev) {
+export async function screenEvent(ev) {
   const name = ev.name;
   const state = ev.state || {};
   try {
@@ -13433,4 +13433,3 @@ async function cargarSerie(url, conRuta) {
 
 
 
-module.exports = { screen, screenEvent, action, job, VERSION, FUENTES, FUENTES18, fuentePorId, fuente18PorId, fuenteActiva, fuente18Activa, fuenteVista, fuenteDeUrl, modo18On, homeTree, home18Tree, fuentesTree, fuentes18Tree, railOf, cargarSerie, abrirCapitulo, avisarAnitrack, vigiaUnUrl, hnNozomi, hnCardsDeGids, hnBuscar, hnSerie, hnImages, thHome, thBuscar, thSerie, thImages, nnLista, nnBuscar, nnSerie, nnImages, exHome, cargarCatalogo, cargarRiel, exBuscar, exSerie, exImages, setJson, imgHeadersDeUrl, purgaCaches, sha256H, b64Bytes };
