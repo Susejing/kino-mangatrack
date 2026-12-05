@@ -1097,7 +1097,7 @@
 // Las dos son aditivas: un Kino más antiguo lo ignora y sigue con la
 // tira vertical de siempre, sin queja ni rechazo.
 
-const VERSION = "0.4.122";
+const VERSION = "0.4.123";
 const BASE = "https://www.leercapitulo.co";   // base de los helpers de LeerCapitulo
 // Capítulos que se muestran a la vez en el detalle de una serie (una
 // "ventana"): el estado de una pantalla de Kino admite 64 KB y una
@@ -2140,7 +2140,6 @@ async function msPrecarga(items, n) {
 // 24 hex: no choca con ninguna otra fuente). Gotchas de la casa: pide
 // cabeceras de navegador (sin ellas hay 403, issue #246 de keiyoushi),
 // el parámetro de búsqueda es «keyword» (name/query/search/title se
-
 // IGNORAN, verificado) y portadas/páginas viven en CDN rotativos de la
 // familia *.poke-black-and-white.net / *.red-and-blue.net (declarados
 // con comodín en el manifiesto).
@@ -2159,6 +2158,7 @@ async function mbGet(ruta) {
     timeoutMs: 8000,
   });
   if (!r.ok) throw kino.error("network", "HTTP " + r.status, {
+
     userMessage: "No se pudo conectar con MangaBall (HTTP " + r.status + "). Inténtalo de nuevo.",
   });
   const t = await r.text();
@@ -3341,7 +3341,6 @@ async function hnCatalogo(cat, page) {
 function hnBloqueDeHtml(html, gidDefault) {
   const tA = html.match(/<h1[^>]*class="[^"]*lillie[^"]*"[^>]*>\s*<a[^>]*href="([^"]+)"[^>]*>([\s\S]*?)<\/a>/i);
   if (!tA) return null;
-
   const gidM = String(tA[1] || "").match(/-(\d+)\.html/);
   const gid = gidM ? gidM[1] : String(gidDefault || "");
   const title = clean(tA[2].replace(/<[^>]*>/g, " "));
@@ -3565,6 +3564,7 @@ async function hnIdsDeDato(url, dato) {
   const offset = dato[0];
   const length = dato[1];
   if (length > 100000000 || length <= 0) throw kino.error("network", "lote roto", {
+
     userMessage: "El índice de búsqueda de Hitomi llegó dañado: inténtalo de nuevo." });
   const buf = await hnRango(url, offset, offset + length - 1);
   const view = new DataView(buf.buffer, buf.byteOffset, buf.byteLength);
@@ -4542,7 +4542,6 @@ function seriesMeta(html) {
   GENEROS.forEach(function (p) { if (p[0]) slugALabel[p[0]] = p[1]; });
   const generos = generosLimpia(halladosLC.map(function (x) {
     let slug = "";
-
     try { slug = decodeURIComponent(x[1]); } catch (eD) { slug = x[1]; }
     return slugALabel[slug] || clean(x[2].replace(/<[^>]*>/g, " "));
   }));
@@ -4994,6 +4993,7 @@ function syncPullHist() {
 
 // El id de aviso por serie: estable (el mismo id REEMPLAZA al aviso anterior
 // de esa serie, que es lo correcto cuando salen dos capítulos seguidos) y
+
 // corto (1 a 64 de A-Z a-z 0-9 . _ -): djb2 en base36.
 function vigiaId(url) {
   let h = 5381;
@@ -5743,7 +5743,6 @@ const MD_API = "https://api.mangadex.org";
 const MD_CDN = "https://uploads.mangadex.org";
 const MAX_CAPS_MD = 300;
 
-
 async function mdJson(path) {
   // v0.4.73 — MangaDex también amaneció negado por el almacén de hosts
   // de Kino (Registro 20 nov: «host not allowed: api.mangadex.org» con
@@ -6448,6 +6447,7 @@ function msMd5(msg) {
   const bl = msg.length * 8;
   data.push(128);
   while (data.length % 64 !== 56) data.push(0);
+
   data.push(bl & 255, (bl >>> 8) & 255, (bl >>> 16) & 255, (bl >>> 24) & 255, 0, 0, 0, 0);
   let a0 = 0x67452301, b0 = 0xefcdab89, c0 = 0x98badcfe, d0 = 0x10325476;
   for (let ch = 0; ch < data.length; ch += 64) {
@@ -6944,7 +6944,6 @@ function msActualizadosHome(h, max) {
 
 // El buscador de Mangas.in es un servicio JSON (/search?q=…):
 // devuelve sugerencias {value: título, data: slug}. El sitio exige
-
 // al menos 3 caracteres: con menos no responde nada.
 async function msBuscar(q) {
   const qq = String(q || "").trim();
@@ -7875,6 +7874,7 @@ async function homeTree() {
       } catch (e3) {
         log("MS home pop portada también falló: " + ((e3 && e3.message) || e3));
       }
+
       if (!populares.length && cachePop && Array.isArray(cachePop.items) && cachePop.items.length) {
         populares = cachePop.items.slice(0, 20);
         log("MS home pop desde caché vieja: " + populares.length);
@@ -8145,7 +8145,6 @@ async function homeTree() {
     }
     }
   }
-
   const vp = {};
   populares = populares.filter((x) => (!vp[x.url] && (vp[x.url] = 1)));
   const vr = {};
@@ -8989,6 +8988,7 @@ const ORDEN_MD = [["followedCount", "Populares"], ["latestUploadedChapter", "Act
 const GENEROS_MD = [
   ["391b0423-d847-456f-aff0-8b0cfc03066b", "Acción"], ["87cc87cd-a395-47af-b27a-93258283bbc6", "Aventura"],
   ["4d32cc48-9f00-4cca-9b5a-a839f0764984", "Comedia"], ["5ca48985-9a9d-4bd8-be29-80dc0303db72", "Crimen"],
+
   ["b9af3a63-f058-46de-a9a0-e0c13906197a", "Drama"], ["39730448-9a5f-48a2-85b0-a70db87b123b", "Demonios"],
   ["ace04997-f6bd-436e-b261-779182193d3d", "Isekai"], ["cdc58593-87dd-415e-bbc0-2ec27bf404cc", "Fantasía"],
   ["cdad7e68-1419-41dd-bdce-27753074a640", "Horror"], ["33771934-028e-4cb3-8744-691e866a923e", "Histórico"],
@@ -9286,7 +9286,6 @@ async function cargarCatalogo(cat, page, conRuta) {
     log("catálogo " + f.nombre + ": la pág. " + page1 + " no trajo series nuevas; fin de la lista");
   }
   if (mas === undefined || mas === null) mas = nuevos.length > 0 && !sinNuevas;
-
   const capLleno = sinNuevas && nuevos.length > 0 && items.length >= CAT_ALMACEN;
   // v0.4.3 — la ventana salta a lo recién cargado: tras "Cargar más" se
   // ven las últimas CAT_TOPE series y "‹ / ›" recorre las más viejas.
@@ -10178,6 +10177,7 @@ export async function screenEvent(ev) {
     }
     if (name === "fuente18Elegir") {
       const f18n = fuente18PorId(String(ev.arg || ""));
+
       if (modo18On() && fuente18Activa().id === f18n.id) {
         return { toast: "Ya estás viendo " + f18n.nombre + " (18+)." };
       }
@@ -10471,7 +10471,6 @@ export async function screenEvent(ev) {
     if (name === "tiraReinicia") {
       // El botoncito «◀ Volver a la página 1» de la tira retomada: se
       // vuelve a dibujar el capítulo completo desde arriba.
-
       const r = state.reader;
       if (!r) return null;
       return { state: { reader: { images: r.images, idx: r.idx, tk: r.tk,
@@ -11169,7 +11168,7 @@ function rankFila(m, pos) {
     onTap: { event: "rankAbrir", arg: String(m.id) },
     children: [{ type: "Row", padding: 12, gap: 12, crossAxisAlignment: "center", children: [
       { type: "Text", text: String(pos), textEn: String(pos), style: "h4", color: "muted" },
-      { type: "Image", url: m.cover, aspect: "2:3", width: 56, fit: "cover", focus: "top", alt: titulo, altEn: titulo,
+      { type: "Image", url: m.cover, aspect: "2:3", width: 64, fit: "cover", focus: "top", alt: titulo, altEn: titulo,
         fallback: { type: "Column", crossAxisAlignment: "center",
           children: [{ type: "Icon", name: "list", color: "muted" }] } },
       { type: "Column", flex: 1, gap: 4, crossAxisAlignment: "start", children: [
@@ -11397,6 +11396,7 @@ function resenaTree(state) {
 
 // ------------------------------------------------- v0.4.49 — sincronizar
 // La nube propia: el respaldo de favoritos y reseñas. v0.4.49 lo puso
+
 // en un repositorio de GitHub del usuario; v0.4.51 lo muda a Telegram
 // (un bot propio de cada usuario): GitHub se retira del todo.
 function syncTree(state) {
@@ -11671,7 +11671,6 @@ function alCard(m) {
         style: "caption", maxLines: 1, color: "muted", padding: 8 }]),
   };
 }
-
 
 function anilistTree(a) {
   if (!a || typeof a !== "object" || !Array.isArray(a.items)) {
@@ -12676,6 +12675,7 @@ function miAniCard(it, rev) {
     onTap: { event: "miAniAbrir", arg: String(it.id) },
     children: [
       { type: "Image", url: it.cover || "", aspect: "2:3", fit: "cover", focus: "top", alt: titulo, altEn: titulo,
+
         fallback: { type: "Column", padding: 16, crossAxisAlignment: "center",
           children: [{ type: "Icon", name: "list", color: "muted" }] } },
     ].concat([textoTitulo(titulo)]).concat([{ type: "Text",
@@ -12873,7 +12873,6 @@ function vincularTree() {
           style: "caption", color: "muted", padding: 16 },
       ].concat((v.mdSegura && v.mdSegura.url && !v.linked)
         ? [{ type: "Card", key: "vinMdSegura", flush: true,
-
              onTap: { event: "vinAbrirMD" },
              children: [
                { type: "Text", text: "✓ MangaDex la tiene: «" + String(v.mdSegura.title || "").slice(0, 60) + "»",
