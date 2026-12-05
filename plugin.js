@@ -1097,7 +1097,7 @@
 // Las dos son aditivas: un Kino más antiguo lo ignora y sigue con la
 // tira vertical de siempre, sin queja ni rechazo.
 
-const VERSION = "0.4.121";
+const VERSION = "0.4.122";
 const BASE = "https://www.leercapitulo.co";   // base de los helpers de LeerCapitulo
 // Capítulos que se muestran a la vez en el detalle de una serie (una
 // "ventana"): el estado de una pantalla de Kino admite 64 KB y una
@@ -11129,6 +11129,58 @@ function rankCard(m, pos) {
     ] };
 }
 
+// v0.4.122 «EL PODIO» — el modelo de la referencia: los 3 primeros con
+// sus medallas en fila (2º, 1º, 3º) y del 4º en adelante filas
+// numeradas con portada chica. El «♥ guardados» de la referencia aquí
+// es honesto: los favoritos REALES de la serie en AniList (millones de
+// lectores), porque MangaTrack no tiene datos de comunidad propios.
+function rankGuardadosTxt(n) {
+  if (!n) return "";
+  let t = "";
+  if (n >= 1000000) t = (n / 1000000).toFixed(1).replace(/\.0$/, "") + " M";
+  else if (n >= 1000) t = (n / 1000).toFixed(1).replace(/\.0$/, "") + " mil";
+  else t = String(n);
+  return " · ♥ " + t;
+}
+
+function rankLineaDatos(m) {
+  const notaTxt = (m.nota === null || m.nota === undefined) ? "-" : (m.nota / 10).toFixed(1);
+  return "★ " + notaTxt + rankGuardadosTxt(m.favoritos);
+}
+
+function rankPodio(m, pos) {
+  const titulo = alTitulo(m);
+  const medalla = pos === 1 ? "🥇 " : (pos === 2 ? "🥈 " : "🥉 ");
+  return { type: "Card", key: "rkd-" + m.id, flex: 1, flush: true,
+    onTap: { event: "rankAbrir", arg: String(m.id) },
+    children: [
+      { type: "Image", url: m.cover, aspect: "2:3", fit: "cover", focus: "top", alt: titulo, altEn: titulo,
+        fallback: { type: "Column", padding: 16, crossAxisAlignment: "center",
+          children: [{ type: "Icon", name: "list", color: "muted" }] } },
+      textoTitulo(titulo),
+      { type: "Text", text: medalla + rankLineaDatos(m),
+        textEn: medalla + rankLineaDatos(m), style: "caption", maxLines: 1, color: "muted", padding: 8 },
+    ] };
+}
+
+function rankFila(m, pos) {
+  const titulo = alTitulo(m);
+  return { type: "Card", key: "rkr-" + m.id, flush: true,
+    onTap: { event: "rankAbrir", arg: String(m.id) },
+    children: [{ type: "Row", padding: 12, gap: 12, crossAxisAlignment: "center", children: [
+      { type: "Text", text: String(pos), textEn: String(pos), style: "h4", color: "muted" },
+      { type: "Image", url: m.cover, aspect: "2:3", width: 56, fit: "cover", focus: "top", alt: titulo, altEn: titulo,
+        fallback: { type: "Column", crossAxisAlignment: "center",
+          children: [{ type: "Icon", name: "list", color: "muted" }] } },
+      { type: "Column", flex: 1, gap: 4, crossAxisAlignment: "start", children: [
+        { type: "Text", text: titulo, textEn: titulo, style: "h4", maxLines: 2 },
+        { type: "Text", text: rankLineaDatos(m), textEn: rankLineaDatos(m),
+          style: "caption", maxLines: 1, color: "muted" },
+      ] },
+      { type: "Icon", name: "arrow_forward", color: "muted" },
+    ] }] };
+}
+
 function rankingsBody(state) {
   const hijos = [
     { type: "Text", text: state.rankQ
@@ -11167,10 +11219,20 @@ function rankingsBody(state) {
       text: "AniList no trajo la lista. Vuelve a probar en un rato.",
       textEn: "AniList returned nothing. Try again later." });
   } else {
-    hijos.push({ type: "ListView", key: "gridRank", columns: { compact: 3, medium: 4, expanded: 6 },
-      padding: 16,
-      items: state.rankDatos.map(function (m, i) { return rankCard(m, i + 1); }) });
-    if (state.rankHas && state.rankDatos.length < RANK_TOPE) {
+    // v0.4.122 — el podio (2º, 1º, 3º) con los tres primeros y, del
+    // cuarto en adelante, la lista numerada con portada chica.
+    const datos = state.rankDatos;
+    if (datos.length >= 3) {
+      hijos.push({ type: "Row", key: "podioRank", gap: 8, padding: 16, crossAxisAlignment: "end", children: [
+        rankPodio(datos[1], 2), rankPodio(datos[0], 1), rankPodio(datos[2], 3),
+      ] });
+      hijos.push({ type: "Column", key: "rankResto", gap: 8, padding: 16,
+        children: datos.slice(3).map(function (m, i) { return rankFila(m, i + 4); }) });
+    } else {
+      hijos.push({ type: "Column", key: "rankResto", gap: 8, padding: 16,
+        children: datos.map(function (m, i) { return rankFila(m, i + 1); }) });
+    }
+    if (state.rankHas && datos.length < RANK_TOPE) {
       hijos.push({ type: "ElevatedButton", key: "rankMore", icon: "expand_more",
         labelText: "Cargar más", labelTextEn: "Load more", onPressed: "rankMas" });
     }
@@ -11453,7 +11515,7 @@ const AL_GENEROS = [["", "Todos los géneros"],
 // null la deja pasar sin filtro (como siempre).
 const AL_QUERY = "query ($p: Int, $s: String, $sort: [MediaSort], $g: String) { Page(page: $p, perPage: " + ANI_POR_PAG + ") " +
   "{ pageInfo { hasNextPage } media(type: MANGA, isAdult: false, search: $s, genre: $g, sort: $sort) " +
-  "{ id idMal title { romaji english native } synonyms coverImage { extraLarge } format chapters averageScore } } }";
+  "{ id idMal title { romaji english native } synonyms coverImage { extraLarge } format chapters averageScore favourites } } }";
 
 // v0.4.24 — la misma búsqueda SOLO entre adultos (los +18 existen: la
 // receta de AniTrack v0.8.0). El buscador normal de AniList aparta el
@@ -11489,6 +11551,7 @@ function alItemsDe(j) {
       native: String(t.native || ""), sinonimos: (m.synonyms || []).map(String).slice(0, 8),
       cover: ((m.coverImage && m.coverImage.extraLarge) || ""),
       nota: typeof m.averageScore === "number" ? m.averageScore : null,
+      favoritos: (typeof m.favourites === "number" && m.favourites) || 0,
       formato: String(m.format || ""), caps: (typeof m.chapters === "number" && m.chapters) || 0,
     };
   });
@@ -11609,6 +11672,7 @@ function alCard(m) {
   };
 }
 
+
 function anilistTree(a) {
   if (!a || typeof a !== "object" || !Array.isArray(a.items)) {
     // v0.4.4 — si la carga falla, no girar para siempre: botón para
@@ -11660,7 +11724,6 @@ function anilistTree(a) {
           { type: "Text", text: "Sin resultados en AniList.", textEn: "No AniList results.",
             color: "muted", padding: 16 },
         hasNext ? { type: "ElevatedButton", key: "alMore", icon: "expand_more",
-
           labelText: "Cargar más", labelTextEn: "Load more", onPressed: "alMore" } : null,
       ].filter(Boolean) }] },
   };
@@ -12810,6 +12873,7 @@ function vincularTree() {
           style: "caption", color: "muted", padding: 16 },
       ].concat((v.mdSegura && v.mdSegura.url && !v.linked)
         ? [{ type: "Card", key: "vinMdSegura", flush: true,
+
              onTap: { event: "vinAbrirMD" },
              children: [
                { type: "Text", text: "✓ MangaDex la tiene: «" + String(v.mdSegura.title || "").slice(0, 60) + "»",
@@ -12861,7 +12925,6 @@ function normTituloMD(s) {
 // guarda en el almacén para no repetir la búsqueda. Solo devuelve ids
 // si el parecido es claro: ante la duda, nada — AniTrack seguirá con
 // su búsqueda por título, como siempre, y nunca se marca una serie
-
 // equivocada.
 // Título sin los adornos que ponen las fuentes al final — «(Sin
 // Censura)», «(Novela)»… — para buscar en MangaDex como la guarda la
