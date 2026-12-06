@@ -1097,7 +1097,7 @@
 // Las dos son aditivas: un Kino más antiguo lo ignora y sigue con la
 // tira vertical de siempre, sin queja ni rechazo.
 
-const VERSION = "0.4.123";
+const VERSION = "0.4.124";
 const BASE = "https://www.leercapitulo.co";   // base de los helpers de LeerCapitulo
 // Capítulos que se muestran a la vez en el detalle de una serie (una
 // "ventana"): el estado de una pantalla de Kino admite 64 KB y una
@@ -4338,8 +4338,8 @@ function cardsLXCat(html, max) {
     let poster = "";
     const imgs = inner.match(/<img\b[^>]*>/gi) || [];
     for (let i = 0; i < imgs.length; i++) {
-      const p = imgs[i].match(/\bdata-src="([^"]+)"/i) || imgs[i].match(/\bdata-lazy-src="([^"]+)"/i) || imgs[i].match(/\bdata-home-cover-src="([^"]+)"/i) || imgs[i].match(/\bsrc="([^"]+)"/i);
-      if (p && p[1] && p[1].indexOf("data:") !== 0) { poster = absLX(p[1]); break; }
+      const u = caraAtributoDe(imgs[i]);
+      if (u && u.indexOf("data:") !== 0) { poster = absLX(u); break; }
     }
     let title = "";
     const h = inner.match(/<h[2-6][^>]*>([\s\S]{2,200}?)<\/h[2-6]>/i);
@@ -4429,8 +4429,37 @@ function cardsLXAmplia(html, max) {
 function cardsDe(f, html, max) {
   if (f.id === "mangasin") return msCards(html, max);
   if (f.id !== "lectorxd") return homeCards(html, max);
-  const t = cardsLX(html, max);
-  return t.length ? t : cardsLXCat(html, max);
+  // v0.4.124 — corren los TRES lectores (cuadrícula, amplio, general) y
+  // gana el que traiga MÁS caras; empate lo resuelve el orden (cuadrícula
+  // primero: es el lector a medida del catálogo). Si NINGUNO trae caras,
+  // se queda el mejor por título y el log publica una radiografía de
+  // etiquetas img para afinar con datos, no con adivinanzas.
+  const lectores = [cardsLXCat, cardsLXAmplia, cardsLX];
+  let mejor = null;
+  for (let li = 0; li < lectores.length; li++) {
+    let t = [];
+    try { t = lectores[li](html, max) || []; } catch (e) { log("LX lector " + li + ": " + ((e && e.message) || e)); }
+    let caras = 0;
+    for (let ci = 0; ci < t.length; ci++) { if (t[ci] && t[ci].poster) caras++; }
+    if (t.length && (!mejor || caras > mejor.caras)) mejor = { t: t, caras: caras };
+  }
+  if (!mejor) return [];
+  if (!mejor.caras) lxRadiografia(html);
+  return mejor.t;
+}
+
+// v0.4.124 — radiografía del catálogo de LectorXd: cuántas etiquetas de
+// imagen hay en la zona de la cuadrícula, cuántas con cara legible y una
+// muestra cruda de las 3 primeras (una sola vez por carga, al fallar).
+function lxRadiografia(html) {
+  try {
+    const iGrid = html.search(/manga-grid/i);
+    const zona = iGrid >= 0 ? html.slice(iGrid) : html;
+    const imgs = zona.match(/<(?:img|source)\b[^>]*>/gi) || [];
+    let caras = 0;
+    for (let i = 0; i < imgs.length; i++) { if (caraAtributoDe(imgs[i])) caras++; }
+    log("LX radiografía: imgs=" + imgs.length + " con cara=" + caras + " muestra: " + imgs.slice(0, 3).join(" ").slice(0, 500));
+  } catch (e) { log("LX radiografía falló: " + ((e && e.message) || e)); }
 }
 
 // Metadatos de la página de una serie (etiquetas og: de WordPress)
