@@ -1097,7 +1097,7 @@
 // Las dos son aditivas: un Kino más antiguo lo ignora y sigue con la
 // tira vertical de siempre, sin queja ni rechazo.
 
-const VERSION = "0.4.125";
+const VERSION = "0.4.126";
 const BASE = "https://www.leercapitulo.co";   // base de los helpers de LeerCapitulo
 // Capítulos que se muestran a la vez en el detalle de una serie (una
 // "ventana"): el estado de una pantalla de Kino admite 64 KB y una
@@ -7870,9 +7870,27 @@ async function homeTree() {
     titPop = "Populares de MangaOni"; titPopEn = "Popular on MangaOni";
     titRec = "Novedades de MangaOni"; titRecEn = "New on MangaOni";
     titUpd = "Actualizados de MangaOni"; titUpdEn = "Updated on MangaOni";
-    try { populares = moCards(await getHtmlDe(f, "/directorio?filtro=visitas&orden=desc&adulto=false&p=1"), 20); } catch (e) { log("MO home pop: " + e); }
-    try { recientes = moCards(await getHtmlDe(f, "/directorio?filtro=id&orden=desc&adulto=false&p=1"), 20); } catch (e) { log("MO home rec: " + e); }
-    try { actualizados = moCards(await getHtmlDe(f, "/recientes"), 40); } catch (e) { log("MO home upd: " + e); }
+    // v0.4.126 «LA FUENTE ENFERMA NO TUMBA NADA»: MangaOni amaneció caída
+    // (su servidor responde con la página genérica del hosting) y las tres
+    // preguntas del Inicio, en fila (12 s de timeout cada una), superaban el
+    // presupuesto de la pantalla de Kino (20 s): el plugin entero moría con
+    // «Tardó demasiado en responder». Ahora viajan EN PARALELO (peor caso:
+    // un solo timeout, ~12 s) y si las tres fallan el Inicio se pinta con el
+    // aviso de fuente caída de la casa, con el selector a un toque.
+    const moRails = await Promise.allSettled([
+      getHtmlDe(f, "/directorio?filtro=visitas&orden=desc&adulto=false&p=1").then(function (h) { return moCards(h, 20); }),
+      getHtmlDe(f, "/directorio?filtro=id&orden=desc&adulto=false&p=1").then(function (h) { return moCards(h, 20); }),
+      getHtmlDe(f, "/recientes").then(function (h) { return moCards(h, 40); }),
+    ]);
+    populares = moRails[0].status === "fulfilled" ? moRails[0].value : [];
+    recientes = moRails[1].status === "fulfilled" ? moRails[1].value : [];
+    actualizados = moRails[2].status === "fulfilled" ? moRails[2].value : [];
+    if (moRails[0].status === "rejected") log("MO home pop: " + moRails[0].reason);
+    if (moRails[1].status === "rejected") log("MO home rec: " + moRails[1].reason);
+    if (moRails[2].status === "rejected") log("MO home upd: " + moRails[2].reason);
+    if (!populares.length && !recientes.length && !actualizados.length) {
+      fuenteCaida = "MangaOni no responde: el sitio está caído o bloqueando la conexión. Cambia de fuente en la barra y vuelve a intentarlo más tarde.";
+    }
     // v0.4.27 — el directorio pagina con p=: Populares y Novedades
     // pueden seguir. v0.4.68 — el feed /recientes TAMBIÉN pagina
     // (?p=, verificado en vivo: la p=2 trae capítulos más viejos):
