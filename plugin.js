@@ -1097,7 +1097,7 @@
 // Las dos son aditivas: un Kino más antiguo lo ignora y sigue con la
 // tira vertical de siempre, sin queja ni rechazo.
 
-const VERSION = "0.4.124";
+const VERSION = "0.4.125";
 const BASE = "https://www.leercapitulo.co";   // base de los helpers de LeerCapitulo
 // Capítulos que se muestran a la vez en el detalle de una serie (una
 // "ventana"): el estado de una pantalla de Kino admite 64 KB y una
@@ -8639,7 +8639,18 @@ function modoLectorEfectivo(n) {
   return puede && modoLectorPref() === "paginas" ? "paginas" : "tira";
 }
 
-function readerTree(state) {
+function readerTree(state, ev) {
+  // v0.4.125 «A PANTALLA COMPLETA DE VERDAD»: Kino 0.9.94+ trae la
+  // capacidad immersive (additiva: no pide apiVersion nuevo). El Scaffold
+  // del lector la pide cuando el Kino la anuncia (caps): sin barra de
+  // Kino, contenido de borde a borde y el cierre flotante lo dibuja Kino
+  // (mas Atras y «Salir del lector»). Los controles se apartan de la
+  // barra de gestos con insets.bottom. En un Kino viejo (sin caps) todo
+  // queda exactamente como hoy.
+  const capsEv = (ev && ev.caps) || null;
+  const insetsEv = (ev && ev.insets) || null;
+  const full = !!(capsEv && capsEv.indexOf && capsEv.indexOf("immersive") !== -1);
+  const insBottom = full && insetsEv ? (Number(insetsEv.bottom) || 0) : 0;
   const r = state.reader;
   if (!r || !Array.isArray(r.images) || !r.images.length) {
     return { type: "Column", padding: 32, gap: 12, crossAxisAlignment: "center", children: [
@@ -8906,9 +8917,11 @@ function readerTree(state) {
   // capítulo estrena «Salir del lector».
   const raiz = {
     type: "Scaffold",
+    // v0.4.125: immersive cuando el Kino lo soporta (0.9.94+)
+    immersive: full === true ? true : undefined,
     every: (r.pend || 0) > 0 && (r.fallos || 0) < 3 ? { ms: 3000, event: "dimsTick" } : undefined,
     onBack: { event: "salirLector" },
-    body: { type: "Column", children: body },
+    body: { type: "Column", padding: insBottom > 0 ? { bottom: insBottom } : undefined, children: body },
   };  return raiz;
 }
 
@@ -9554,7 +9567,7 @@ export async function screen(ev) {
       if (!state.detail || (url && state.detail.url !== url)) return loadingTree("Cargando serie…");
       return detailTree(state);
     }
-    if (route.name === "read") return readerTree(state);
+    if (route.name === "read") return readerTree(state, ev);
     if (route.name === "search") return searchTree(state);
     if (route.name === "catalog") {
       const c = getJson("cat", null);
