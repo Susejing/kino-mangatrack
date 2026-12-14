@@ -13910,16 +13910,3 @@ async function cargarSerie(url, conRuta) {
   if (conRuta) resp.route = { push: "detail", params: { url: url } };
   return resp;
 }
-
-
-
-
-
-
-
-
-
-
-
-
-

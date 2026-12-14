@@ -159,5 +159,9 @@
       "type": "password",
       "hint": "Tu línea de galletas de exhentai.org (igneous, ipb_member_id, ipb_pass_hash)."
     }
-  ]
+  ],
+  "signature": {
+    "authorKey": "be399eb52081ebfee672d8dc768ee2ddb3c141a0fd55f8238c8c2290add57e7a",
+    "value": "2006d9a8f8dc603901b9d5beff8476d5df23867b67e6106eeda97f4dde1691c4712ee7cef5184bcfb67f428afedd4ce6e2abca7561d6ccb92a9a0e2459314808"
+  }
 }
