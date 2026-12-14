@@ -1,13 +1,13 @@
 {
   "id": "mangatrack",
   "name": "MangaTrack",
-  "version": "0.5.1",
+  "version": "0.5.2",
   "categories": [
     "manga"
   ],
   "creator": "Susejing",
   "description": "Lee mangas en español en tu TV o teléfono (LeerCapitulo, LectorXd, MangaDex, InManga, MangaOni, Mangas.in y ManhwaWeb), con vinculación a AniList en lote y riel de relacionados.",
-  "apiVersion": 19,
+  "apiVersion": 35,
   "entry": "plugin.js",
   "hosts": [
     "www.leercapitulo.co",
@@ -79,13 +79,16 @@
     "storageLarge",
     "schedule",
     "notifications",
-    "room"
+    "room",
+    "resolve",
+    "search",
+    "homeWidget"
   ],
   "recommends": [
     "Susejing/kino-anitrack"
   ],
   "enhancements": {
-    "20": {
+    "36": {
       "visualBrowser": true,
       "consumes": {
         "anitrack": {
@@ -99,11 +102,6 @@
           ]
         }
       }
-    },
-    "35": {
-      "capabilities": [
-        "homeWidget"
-      ]
     }
   },
   "debug": true,

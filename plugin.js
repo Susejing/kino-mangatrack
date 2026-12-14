@@ -1117,7 +1117,7 @@
 // Las dos son aditivas: un Kino más antiguo lo ignora y sigue con la
 // tira vertical de siempre, sin queja ni rechazo.
 
-const VERSION = "0.5.1";
+const VERSION = "0.5.2";
 const BASE = "https://www.leercapitulo.co";   // base de los helpers de LeerCapitulo
 // Capítulos que se muestran a la vez en el detalle de una serie (una
 // "ventana"): el estado de una pantalla de Kino admite 64 KB y una
@@ -5127,6 +5127,56 @@ export async function widget() {
     log("widget: " + ((e && e.message) || e));
     return { title: "MangaTrack", items: [] };
   }
+}
+
+// ---------- v0.5.2 — resolve y search: la llave del widget ----------
+// El selector de widget del launcher solo ofrece plugins que declaran
+// homeWidget en capabilities BASE (las otorgadas por enhancements no
+// cuentan: probado en el teléfono con la 0.5.1). Y homeWidget en base
+// exige apiVersion 35 y quita la exención «standalone» del conjunto:
+// un plugin de solo pantalla necesita ahora resolve y search de
+// verdad. resolve NO inventa video: falla not_found con un aviso
+// amable (la escuela de los catalogOnly para Kinos viejos). search
+// usa el buscador de la fuente activa (el mismo de la pantalla):
+// una consulta, un pedido, muy dentro del presupuesto de 15 s.
+
+function idDeRef(ref) {
+  const s = String(ref || "");
+  let h = 5381;
+  for (let i = 0; i < s.length; i++) h = ((h * 33) ^ s.charCodeAt(i)) >>> 0;
+  return "m" + h.toString(36);
+}
+
+export async function search(q) {
+  await null;
+  try {
+    const query = (q && typeof q === "object") ? q : { q: String(q || "") };
+    const texto = String(query.q || "").trim();
+    if (!texto) return [];
+    const caras = await buscarEnFuente(fuenteActiva(), texto);
+    const items = [];
+    for (let i = 0; i < caras.length && items.length < 20; i++) {
+      const c = caras[i];
+      if (!c || !c.url || !c.title) continue;
+      items.push({
+        id: idDeRef(c.url),
+        ref: c.url,
+        title: String(c.title).slice(0, 200),
+        kind: "series",
+        poster: c.poster || undefined,
+      });
+    }
+    return items;
+  } catch (e) {
+    log("search: " + ((e && e.message) || e));
+    return [];
+  }
+}
+
+export async function resolve() {
+  await null;
+  throw kino.error("not_found",
+    "MangaTrack lee mangas en su propia pantalla: ábrelo y busca tu serie ahí. No reproduce video.");
 }
 
 // ---------- Salas de lectura (capability "room", apiVersion 14) ----------
