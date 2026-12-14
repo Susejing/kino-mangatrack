@@ -14,6 +14,26 @@
 // You should have received a copy of the GNU General Public License
 // along with this program.  If not, see <https://www.gnu.org/licenses/>.
 
+// MangaTrack v0.5.0 — SALAS DE LECTURA Y EL WIDGET DEL INICIO. Dos
+// estrenos del contrato nuevo, pedidos por la persona: (1) EL WIDGET del
+// inicio de Kino (capability "homeWidget", apiVersion 35): Kino llama
+// widget() cada 2 horas, al abrir la app y con el botón de refrescar, y
+// muestra hasta 6 series de la estantería con su último capítulo (el
+// mapa "vigia" ya lo sabe — sin red, todo del almacén). (2) LAS SALAS
+// (capability "room", apiVersion 14): una sala temporal con código que
+// vive en el TELÉFONO del anfitrión (el túnel propio de Kino, sin
+// servidor de nadie) para conversar hasta 8 personas mientras leen.
+// open/join solo desde un toque; el chat sondea la buzonada con un
+// temporizador de pantalla cada 3 s (ListView con stickToBottom, hecho
+// para chats); la sala dura 2 horas, se cierra si Kino pasa 30 min en
+// segundo plano y el anfitrión puede cerrarla para todos. La persona
+// también preguntó por el botón de descarga y el modo sin conexión:
+// verificado contra el contrato vigente — ningún plugin puede escribir
+// archivos del aparato (files solo lee lo que la persona elige) y el
+// botón de descarga nativo es solo para video; el modo sin conexión por
+// capítulos cabe en el papel (16 MiB de storage, imágenes data:) pero
+// queda para otra ronda. Lo que sí pidió y verificado: petición a
+// KinoDev de una API de descargas para plugins.
 // MangaTrack v0.4.78 — PANTALLA COMPLETA DE VERDAD. La 0.4.71 ya dibuja
 // el lector sin AppBar, pero la barra de título de Kino («MangaTrack» y su
 // campanita) y las barras del teléfono seguían mirando arriba del capítulo.
@@ -1097,7 +1117,7 @@
 // Las dos son aditivas: un Kino más antiguo lo ignora y sigue con la
 // tira vertical de siempre, sin queja ni rechazo.
 
-const VERSION = "0.4.126";
+const VERSION = "0.5.0";
 const BASE = "https://www.leercapitulo.co";   // base de los helpers de LeerCapitulo
 // Capítulos que se muestran a la vez en el detalle de una serie (una
 // "ventana"): el estado de una pantalla de Kino admite 64 KB y una
@@ -5080,6 +5100,157 @@ async function vigiaUnUrl(url) {
 // colecciones desde la 0.4.88), red barata, el mapa
 // "vigia" del almacén y la campana. Nada de módulos ni pantallas: si el
 // turno lo corta Kino (20 s), el siguiente turno retoma la rotación.
+// ------------------------------------------------ v0.5.0 — WIDGET Y SALAS
+
+// ---------- El widget del inicio de Kino (capability "homeWidget", 35) ----------
+// Kino lo llama en segundo plano (20 s, sin "No responde"): cada 2 horas,
+// al abrir la app y con el botón de refrescar. Hasta 6 series de la
+// estantería, con el último capítulo que ya sabe el mapa "vigia" del
+// trabajo de fondo. Sin red: todo del almacén; el toque de una serie abre
+// su ficha en el plugin y el del título abre la pantalla.
+export async function widget() {
+  await null;
+  try {
+    const f = favs();
+    const v = getJson("vigia", {});
+    const items = [];
+    for (let i = 0; i < f.length && items.length < 6; i++) {
+      const it = f[i];
+      if (!it || !it.url || !it.title) continue;
+      const vi = v && v[it.url];
+      const sub = vi && vi.num ? "Capítulo " + vi.num + " nuevo" : "En tu estantería";
+      items.push({ title: String(it.title).slice(0, 60), subtitle: sub,
+        image: it.poster || undefined, ref: it.url, kind: "series" });
+    }
+    return { title: "MangaTrack", items: items };
+  } catch (e) {
+    log("widget: " + ((e && e.message) || e));
+    return { title: "MangaTrack", items: [] };
+  }
+}
+
+// ---------- Salas de lectura (capability "room", apiVersion 14) ----------
+// La sala vive en el teléfono del anfitrión (túnel propio de Kino, sin
+// servidor). Reglas del contrato respetadas al pie: open y join SOLO
+// desde el toque de la persona (screenEvent); send/inbox/members desde
+// una pantalla abierta, ticks incluidos; nunca en segundo plano. El
+// anfitrión manda a todos o a uno; un invitado escribe al anfitrión o a
+// todos a través de él. El chat sondea la buzonada cada 3 s con un
+// temporizador de pantalla y dibuja con ListView + stickToBottom.
+function salasSoportadas() {
+  return typeof kino.room === "object" && !!kino.room;
+}
+function salasNombreGuardado() {
+  return String(getJson("salasNombre", "") || "").trim().slice(0, 24) || "Lector";
+}
+function salaMsjNodo(m, i) {
+  if (m && m.sys) {
+    return { type: "Text", key: "msjS" + i, text: String(m.tx || ""), textEn: String(m.tx || ""),
+      style: "caption", color: "muted", padding: 8 };
+  }
+  return { type: "Card", key: "msj" + i, flush: true, margin: 4, children: [
+    { type: "Column", crossAxisAlignment: m && m.mia ? "end" : "start", children: [
+      { type: "Text", key: "msjD" + i, text: String((m && m.de) || "?"), textEn: String((m && m.de) || "?"),
+        style: "caption", color: "muted" },
+      { type: "Text", key: "msjT" + i, text: String((m && m.tx) || ""), textEn: String((m && m.tx) || "") },
+    ] }] };
+}
+function salaTree(state) {
+  const sala = state.sala || {};
+  const msj = Array.isArray(state.msj) ? state.msj : [];
+  const items = [{ type: "Card", key: "salaInfo", flush: true, margin: 8, children: [
+    { type: "Column", children: [
+      { type: "Text", key: "salaCode", text: "Código: " + String(sala.code || "-"),
+        textEn: "Code: " + String(sala.code || "-"), style: "h4" },
+      { type: "Text", key: "salaWords",
+        text: "Palabras: " + String(sala.words || "-")
+          + (sala.role === "host" ? " · tu teléfono es la casa de la sala" : ""),
+        textEn: "Words: " + String(sala.words || "-"), style: "caption", color: "muted" },
+      { type: "TextButton", key: "salaSalirBtn", icon: sala.role === "host" ? "close" : "arrow_back",
+        labelText: sala.role === "host" ? "Cerrar sala (se cierra para todos)" : "Salir de la sala",
+        labelTextEn: sala.role === "host" ? "Close room (closes for everyone)" : "Leave room",
+        onPressed: { event: "salaSalir" } },
+    ] }] }];
+  for (let i = 0; i < msj.length; i++) items.push(salaMsjNodo(msj[i], i));
+  return { type: "Scaffold", key: "salaRoot", layout: "fill",
+    every: [{ ms: 3000, event: "salaTick" }],
+    appBar: { type: "AppBar", key: "barSala", title: "Sala de lectura",
+      leading: { type: "IconButton", key: "backSala", icon: "arrow_back",
+        labelText: "Atrás", labelTextEn: "Back", onPressed: { event: "popBack" } } },
+    body: { type: "Column", key: "salaCol", children: [
+      { type: "ListView", key: "salaChat", flex: 1, stickToBottom: true, items: items },
+      { type: "Form", key: "salaForm", onSubmitted: "salaEnviar", padding: 8, children: [
+        { type: "Row", gap: 8, crossAxisAlignment: "center", children: [
+          { type: "TextField", key: "chatTxt", flex: 1, value: String(state.chatTxt || ""),
+            labelText: "Mensaje", labelTextEn: "Message",
+            hintText: "Escribe algo…", hintEn: "Say something…", maxLength: 300,
+            onChanged: "salaTxt" },
+          { type: "ElevatedButton", key: "salaSend", icon: "send", submit: true,
+            labelText: "Enviar", labelTextEn: "Send" },
+        ] }] },
+    ] } };
+}
+async function salasTree(state) {
+  const hijos = [];
+  if (!salasSoportadas()) {
+    hijos.push({ type: "Text", key: "salasNo",
+      text: "Tu Kino todavía no tiene salas: hace falta una versión reciente de la app.",
+      textEn: "Your Kino does not have rooms yet: it needs a recent app version.", padding: 16 });
+  } else {
+    let est = null;
+    try { est = await kino.room.state(); } catch (e) { est = null; }
+    const hosteada = est && est.hosted;
+    const unida = est && Array.isArray(est.joined) && est.joined.length ? est.joined[0] : null;
+    if (hosteada || unida) {
+      const code = hosteada ? hosteada.code : (unida && unida.code) || "";
+      const words = hosteada ? hosteada.words : (unida && unida.words) || "";
+      hijos.push({ type: "Card", key: "salasActiva", flush: true, margin: 8, children: [
+        { type: "Column", children: [
+          { type: "Text", key: "salasActT", text: hosteada ? "Tu sala está abierta" : "Estás en una sala",
+            textEn: hosteada ? "Your room is open" : "You are in a room", style: "h4" },
+          { type: "Text", key: "salasActC", text: "Código: " + code + " · Palabras: " + words,
+            textEn: "Code: " + code + " · Words: " + words, style: "caption", color: "muted" },
+          { type: "ElevatedButton", key: "salaAbrir", icon: "send",
+            labelText: "Abrir el chat", labelTextEn: "Open the chat", onPressed: { event: "salaAbrirChat" } },
+        ] }] });
+      hijos.push({ type: "TextButton", key: "salasSalir2", icon: "close",
+        labelText: hosteada ? "Cerrar sala" : "Salir de la sala",
+        labelTextEn: hosteada ? "Close room" : "Leave room", onPressed: { event: "salaSalir" } });
+    } else {
+      hijos.push({ type: "Card", key: "salasCrear", flush: true, margin: 8, onTap: { event: "salaCrear" },
+        children: [{ type: "Row", padding: 16, gap: 12, children: [
+          { type: "Icon", name: "send", color: "muted" },
+          { type: "Column", flex: 1, gap: 4, crossAxisAlignment: "start", children: [
+            { type: "Text", text: "Abrir una sala", textEn: "Open a room", style: "h4" },
+            { type: "Text",
+              text: "Tu teléfono hace de casa: comparte el código y hasta 8 personas conversan mientras leen. Dura 2 horas o hasta que cierres Kino.",
+              textEn: "Your phone hosts it: share the code and up to 8 people chat while reading. It lasts 2 hours or until Kino closes.",
+              style: "caption", color: "muted" },
+          ] }] }] });
+      hijos.push({ type: "Form", key: "salasUnirse", onSubmitted: "salaUnirse", gap: 8, padding: 16, children: [
+        { type: "Text", text: "Entrar a una sala", textEn: "Join a room", style: "h4" },
+        { type: "TextField", key: "jCode", labelText: "Código", labelTextEn: "Code",
+          hintText: "4 a 12 dígitos", hintEn: "4 to 12 digits" },
+        { type: "TextField", key: "jWords", labelText: "Palabras", labelTextEn: "Words",
+          hintText: "Las palabras que te compartieron", hintEn: "The words you were given" },
+        { type: "TextField", key: "jName", labelText: "Tu nombre", labelTextEn: "Your name",
+          value: salasNombreGuardado() },
+        { type: "ElevatedButton", icon: "check", submit: true, labelText: "Entrar", labelTextEn: "Join" },
+      ] });
+      hijos.push({ type: "Text", key: "salasNota",
+        text: "Las salas no pasan por ningún servidor: Kino las cifra y las aloja en el teléfono del anfitrión. Nadie entra sin el código.",
+        textEn: "Rooms touch no server: Kino encrypts them and hosts them on the host's phone. Nobody enters without the code.",
+        style: "caption", color: "muted", padding: 16 });
+    }
+  }
+  return { type: "Scaffold", key: "salasRoot",
+    appBar: { type: "AppBar", key: "barSalas", title: "Salas de lectura",
+      leading: { type: "IconButton", key: "backSalas", icon: "arrow_back",
+        labelText: "Atrás", labelTextEn: "Back", onPressed: { event: "popBack" } } },
+    body: { type: "SingleChildScrollView", key: "salasBody", children: [
+      { type: "Column", children: hijos }] } };
+}
+
 export async function job(ctx) {
   await null;
   const manual = !!(ctx && ctx.reason === "manual");
@@ -9614,6 +9785,9 @@ export async function screen(ev) {
     if (route.name === "descubre") return descubreTree(getJson("paraTi", null));
     // v0.4.58 — Mi AniList: la cuenta de la persona, por estados.
     if (route.name === "mianilist") return miAniTree(getJson("miAniList", null));
+    // v0.5.0 — las salas de lectura.
+    if (route.name === "salas") return await salasTree(state);
+    if (route.name === "sala") return salaTree(state);
   } catch (e) {
     log("error en pantalla: " + ((e && e.message) || e));
     return errorTree((e && e.userMessage) ||
@@ -10331,6 +10505,101 @@ export async function screenEvent(ev) {
         : Math.min(tope, start + RIEL_TOPE);
       setJsonCache("riel:" + rkey, Object.assign({}, r, { start: ns }));
       return { state: { rielTk: Date.now() } };
+    }
+    // v0.5.0 — SALAS DE LECTURA (capability "room"). open y join SOLO
+    // aquí (toque de la persona); send/inbox desde pantalla o tick.
+    if (name === "salasOpen") return { route: { push: "salas" } };
+    if (name === "salaAbrirChat") {
+      if (!salasSoportadas()) return { toast: "Tu Kino no tiene salas." };
+      let est = null;
+      try { est = await kino.room.state(); } catch (e) { est = null; }
+      const hosteada = est && est.hosted;
+      const unida = est && Array.isArray(est.joined) && est.joined.length ? est.joined[0] : null;
+      if (!hosteada && !unida) return { toast: "La sala ya no está activa." };
+      return { state: { sala: { role: hosteada ? "host" : "guest",
+          code: hosteada ? hosteada.code : (unida && unida.code) || "",
+          words: hosteada ? hosteada.words : (unida && unida.words) || "" },
+        msj: [], seq: 0, chatTxt: "" }, route: { push: "sala" } };
+    }
+    if (name === "salaCrear") {
+      if (!salasSoportadas()) return { toast: "Tu Kino todavía no tiene salas." };
+      try {
+        const r = await kino.room.open({ ttlMin: 120, name: salasNombreGuardado() });
+        return { state: { sala: { role: "host", code: r.code, words: r.words, exp: r.expiresAtMs },
+          msj: [{ sys: true, tx: "Sala creada. Comparte el código " + String(r.code)
+            + " y las palabras: " + String(r.words) }], seq: 0, chatTxt: "" },
+          route: { push: "sala" } };
+      } catch (e) {
+        return { toast: "No se pudo abrir: " + String((e && (e.userMessage || e.code)) || e).slice(0, 80) };
+      }
+    }
+    if (name === "salaUnirse") {
+      if (!salasSoportadas()) return { toast: "Tu Kino todavía no tiene salas." };
+      const code = String((ev.value && ev.value.jCode) || "").trim();
+      const words = String((ev.value && ev.value.jWords) || "").trim();
+      const nom = String((ev.value && ev.value.jName) || "").trim().slice(0, 24) || "Lector";
+      if (!code || !words) return { toast: "Escribe el código y las palabras." };
+      try {
+        const r = await kino.room.join({ code: code, words: words, name: nom });
+        setJson("salasNombre", nom);
+        return { state: { sala: { role: "guest", code: code, words: words,
+            memberId: r.memberId, exp: r.expiresAtMs },
+          msj: [{ sys: true, tx: "Entraste a la sala." }], seq: 0, chatTxt: "" },
+          route: { push: "sala" } };
+      } catch (e) {
+        return { toast: "No se pudo entrar: " + String((e && (e.userMessage || e.code)) || e).slice(0, 80) };
+      }
+    }
+    if (name === "salaTxt") {
+      return { state: { chatTxt: String((ev.value && ev.value.chatTxt) || "").slice(0, 300) } };
+    }
+    if (name === "salaEnviar") {
+      const tx = String((ev.value && ev.value.chatTxt) || state.chatTxt || "").trim().slice(0, 300);
+      if (!tx) return {};
+      if (!salasSoportadas()) return { toast: "Tu Kino no tiene salas." };
+      try {
+        const sala = state.sala || {};
+        await kino.room.send({ t: "msg", de: salasNombreGuardado(), tx: tx },
+          sala.role === "guest" ? { to: "all" } : undefined);
+        const msj = (state.msj || []).slice();
+        msj.push({ de: salasNombreGuardado(), tx: tx, mia: true });
+        while (msj.length > 80) msj.shift();
+        return { state: { msj: msj, chatTxt: "" } };
+      } catch (e) {
+        return { toast: "No salió el mensaje (" + String((e && e.code) || "error") + ")." };
+      }
+    }
+    if (name === "salaTick") {
+      if (!salasSoportadas()) return {};
+      try {
+        const r = await kino.room.inbox({ since: state.seq || 0, limit: 50 });
+        const evs = (r && r.events) || [];
+        const msj = (state.msj || []).slice();
+        let seq = state.seq || 0;
+        for (let i = 0; i < evs.length; i++) {
+          const e2 = evs[i];
+          if (typeof e2.seq === "number" && e2.seq > seq) seq = e2.seq;
+          if (e2.kind === "msg") {
+            const p = e2.payload || {};
+            msj.push({ de: String(p.de || e2.name || "?").slice(0, 24), tx: String(p.tx || "").slice(0, 300) });
+          } else if (e2.kind === "join") msj.push({ sys: true, tx: String(e2.name || "Alguien") + " se unió." });
+          else if (e2.kind === "leave") msj.push({ sys: true, tx: String(e2.name || "Alguien") + " salió." });
+          else if (e2.kind === "closed") msj.push({ sys: true, tx: "La sala se cerró." });
+        }
+        if (evs.length) {
+          while (msj.length > 80) msj.shift();
+          return { state: { msj: msj, seq: seq } };
+        }
+        return { state: { seq: seq } };
+      } catch (e) {
+        const c2 = e && e.code;
+        if (c2 === "room_closed" || c2 === "permission_denied") return { toast: "La sala se cerró." };
+        return {}; // room_unreachable u otro: el próximo tick reintenta
+      }
+    }
+    if (name === "salaSalir") {
+      try { if (salasSoportadas()) await kino.room.close({}); } catch (e) { /* ya estaba */ }
+      return { route: { pop: true }, toast: "Saliste de la sala." };
     }
     if (name === "popBack") return { route: { pop: true } };
     if (name === "salirLector") {
@@ -11380,6 +11649,10 @@ function yoBody() {
     yoPuerta("yoFuentes18", "lock", "Fuentes 18+", "18+ sources",
       modo18On() ? "Activadas: " + fuente18Activa().nombre : "Apagadas: actívalas aquí cuando quieras",
       modo18On() ? "On: " + fuente18Activa().nombre : "Off: turn them on here", "fuente18Open"),
+    yoPuerta("yoSalas", "mood", "Salas de lectura", "Reading rooms",
+      salasSoportadas() ? "Conversa con hasta 8 personas mientras leen" : "Tu Kino todavía no las tiene",
+      salasSoportadas() ? "Chat with up to 8 people while you read" : "Your Kino does not have them yet",
+      "salasOpen"),
     { type: "Text", text: "MangaTrack v" + VERSION + " · GPL-3.0 · hecho para Kino",
       textEn: "MangaTrack v" + VERSION + " · GPL-3.0 · built for Kino",
       style: "caption", color: "muted", padding: 16 },
@@ -13587,7 +13860,6 @@ async function cargarSerie(url, conRuta) {
   if (conRuta) resp.route = { push: "detail", params: { url: url } };
   return resp;
 }
-
 
 
 
