@@ -1117,7 +1117,7 @@
 // Las dos son aditivas: un Kino más antiguo lo ignora y sigue con la
 // tira vertical de siempre, sin queja ni rechazo.
 
-const VERSION = "0.5.3";
+const VERSION = "0.5.4";
 const BASE = "https://www.leercapitulo.co";   // base de los helpers de LeerCapitulo
 // Capítulos que se muestran a la vez en el detalle de una serie (una
 // "ventana"): el estado de una pantalla de Kino admite 64 KB y una
@@ -9164,6 +9164,91 @@ function readerTree(state, ev) {
   };  return raiz;
 }
 
+// ─────────────────── v0.5.4 — Recomendaciones IA (SusejingIA) ───────────────────
+// SusejingIA (plugin hermano del mismo autor) abre su puerta "ai": askJson
+// devuelve JSON validado. La sección vive en Mi espacio y guarda su última
+// respuesta 6 h (la "despensa"): si la IA falla, se sirven las anteriores.
+function iaErrorTxt(e) {
+  const code = String((e && (e.code || e.message)) || e);
+  if (code.indexOf("sin_federacion") >= 0) return "Tu Kino todavía no deja que los plugins se hablen (federación). Actualiza Kino.";
+  if (code.indexOf("provider_missing") >= 0 || code.indexOf("not_declared") >= 0) return "Instala SusejingIA (del mismo autor) para que esto funcione.";
+  if (code.indexOf("rate_limited") >= 0) return "Muchas consultas seguidas: espera un minuto y toca Reintentar.";
+  if (code.indexOf("timeout") >= 0) return "La IA tardó demasiado. Toca Reintentar.";
+  if (code.indexOf("unavailable") >= 0) return "Ningún motor de IA está disponible ahora. Revisa las llaves en SusejingIA.";
+  return "La IA no respondió (" + code.slice(0, 60) + "). Toca Reintentar.";
+}
+async function iaPedir() {
+  if (typeof kino.plugins !== "object" || !kino.plugins || typeof kino.plugins.callAll !== "function") {
+    const e = new Error("sin_federacion"); e.code = "sin_federacion"; throw e;
+  }
+  const gustos = favs().map(function (f) { return String((f && (f.title || f.nombre || f.titulo)) || "").trim(); }).filter(function (x) { return x; }).slice(0, 12);
+  const base = gustos.length
+    ? "Recomienda 8 mangas parecidos a estos que le gustan: " + gustos.join(", ") + "."
+    : "Recomienda 8 mangas populares y variados, de distintos géneros.";
+  const prompt = base + ' Responde SOLO un JSON con esta forma exacta: {"lista":[{"titulo":"nombre del manga","motivo":"por qué, en una frase corta"}]}. Sin texto fuera del JSON.';
+  const rs = await kino.plugins.callAll("sia", "askJson", {
+    prompt: prompt,
+    system: "Eres un recomendador experto de manga. Respondes únicamente JSON válido, sin markdown."
+  }, { only: ["susejing/susejingia"] });
+  const buena = (rs || []).find(function (e) { return e && e.ok && e.value && typeof e.value.json === "string"; });
+  if (!buena) {
+    const fallo = (rs || []).find(function (e) { return e && !e.ok; });
+    const e2 = new Error(fallo ? String(fallo.code || "sin_respuesta") : "sin_respuesta");
+    e2.code = e2.message; throw e2;
+  }
+  const datos = JSON.parse(buena.value.json);
+  const lista = (datos && Array.isArray(datos.lista) ? datos.lista : []).map(function (x) {
+    return { titulo: String((x && x.titulo) || "").trim().slice(0, 120), motivo: String((x && x.motivo) || "").trim().slice(0, 160) };
+  }).filter(function (x) { return x.titulo; }).slice(0, 8);
+  if (!lista.length) { const e3 = new Error("respuesta_vacia"); e3.code = "respuesta_vacia"; throw e3; }
+  return lista;
+}
+async function iaCargar(state, fuerza) {
+  if (!fuerza) {
+    const cache = getJson("iaRec", null);
+    if (cache && Array.isArray(cache.lista) && cache.lista.length && (Date.now() - (cache.ts || 0)) < 6 * 3600 * 1000) {
+      return { state: { iaLista: cache.lista, iaDe: "despensa", iaError: "" } };
+    }
+  }
+  try {
+    const lista = await iaPedir();
+    setJson("iaRec", { ts: Date.now(), lista: lista });
+    return { state: { iaLista: lista, iaDe: "nueva", iaError: "" } };
+  } catch (e) {
+    log("ia recomendaciones: " + ((e && (e.code || e.message)) || e));
+    const vieja = getJson("iaRec", null);
+    if (vieja && Array.isArray(vieja.lista) && vieja.lista.length) {
+      return { state: { iaLista: vieja.lista, iaDe: "despensa", iaError: "La IA no respondió ahora; te enseño las anteriores." } };
+    }
+    return { state: { iaLista: null, iaDe: "", iaError: iaErrorTxt(e) } };
+  }
+}
+function iaTree(state) {
+  const lista = Array.isArray(state.iaLista) ? state.iaLista : null;
+  const hijos = [
+    { type: "Text", text: "SusejingIA (tu plugin de IA) sugiere mangas según tus favoritos. Toca una recomendación para buscarla en tu fuente.",
+      textEn: "SusejingIA (your AI plugin) suggests manga from your favourites. Tap one to search it on your source.",
+      style: "caption", color: "muted", padding: 16 }
+  ];
+  if (state.iaError) hijos.push({ type: "Text", text: state.iaError, textEn: state.iaError, style: "caption", color: "muted", padding: 16 });
+  if (!lista) {
+    hijos.push({ type: "Text", text: "Pidiendo recomendaciones a SusejingIA…", textEn: "Asking SusejingIA for recommendations…", padding: 16 });
+  } else {
+    if (state.iaDe === "despensa") hijos.push({ type: "Text", text: "Servidas de la última respuesta guardada.", textEn: "Served from the last saved answer.", style: "caption", color: "muted", padding: 16 });
+    lista.forEach(function (r, i) {
+      hijos.push({ type: "Card", key: "ia-" + i, flush: true, onTap: { event: "iaIr", arg: r.titulo }, children: [
+        textoTitulo(r.titulo),
+        { type: "Text", text: r.motivo || "", textEn: r.motivo || "", style: "caption", color: "muted", padding: 8, maxLines: 2 }
+      ] });
+    });
+    hijos.push({ type: "Card", key: "ia-recargar", flush: true, onTap: { event: "iaRecargar" }, children: [
+      { type: "Text", text: "Pedir otras recomendaciones", textEn: "Ask for other recommendations", padding: 16 }
+    ] });
+  }
+  return { type: "Scaffold",
+    appBar: { type: "AppBar", key: "barIa", title: "Recomendaciones IA", titleEn: "AI recommendations", actions: [] },
+    body: { type: "SingleChildScrollView", key: "iaBody", children: [{ type: "Column", children: hijos }] } };
+}
 function searchTree(state) {
   const q = typeof state.resultsQ === "string" ? state.resultsQ : "";
   const results = Array.isArray(state.results) ? state.results : null;
@@ -9817,6 +9902,8 @@ export async function screen(ev) {
       return anilistTree(getJson("al", null));
     }
     if (route.name === "vincular") return vincularTree();
+    // v0.5.4 — Recomendaciones IA (SusejingIA).
+    if (route.name === "ia") return iaTree(state);
     if (route.name === "favs") return favsTree();
     // v0.4.49 — la reseña de la serie abierta y la sincronización.
     if (route.name === "resena") return resenaTree(state);
@@ -9924,6 +10011,69 @@ export async function screen(ev) {
   return casa;
 }
 
+async function buscarQ(q, sec) {
+      // v0.4.105 — en modo 18+ la búsqueda le pregunta a la fuente 18+
+      // activa (Hitomi con sus nozomi/B-tree, TMO/NHentai/ExHentai con
+      // su buscador web). El desplegable de sección no existe aquí.
+      if (modo18On()) {
+        const f18 = fuente18Activa();
+        let res18 = [];
+        try {
+          if (f18.id === "hitomi") res18 = await hnBuscar(q);
+          else if (f18.id === "tmohentai") res18 = await thBuscar(q);
+          else if (f18.id === "nhentaito") res18 = await nnBuscar(q);
+          else res18 = await exBuscar(q);
+        } catch (e18) {
+          log("busca 18+ " + f18.id + ": " + ((e18 && e18.message) || e18));
+          return { toast: (e18 && e18.userMessage) || "La búsqueda en " + f18.nombre + " falló. Inténtalo de nuevo." };
+        }
+        return { state: { results: res18, resultsQ: q, resultsSec: "" },
+          toast: res18.length ? res18.length + " resultados" : "Sin resultados" };
+      }
+      // v0.4.99 — ShadeManga: el desplegable de la pantalla de busca
+      // elige sección (Todo el sitio / Solo +18). BUG de la 0.4.95
+      // arreglado de paso: la pantalla de búsqueda tenía su propia
+      // cadena de fuentes y ShadeManga NO estaba (caía al scraping de
+      // /manga/?q=, que su muro niega): buscar no devolvía nada.
+      // v0.4.100 — el desplegable se generaliza: MangaDex y ManhwaWeb
+      // buscan de verdad SOLO dentro del +18; MangaBall no expone flag
+      // adulto por ítem, así que su «+18» mezcla todo el sitio.
+      const f = fuenteActiva();
+      let results = [];
+      if (f.id === "mangadex") {
+        results = sec === "adultos" ? await mdBuscarAdultos(q) : await mdSearch(q);
+      } else if (f.id === "inmanga") {
+        results = await imBuscar(q);
+      } else if (f.id === "mangaoni") {
+        results = await moBuscar(q);
+      } else if (f.id === "mangasin") {
+        results = await msBuscar(q);
+        // v0.4.30 — sus portadas al almacén, igual que las de MW.
+        try { await msPrecarga(results, 8); } catch (e) { log("MS portadas búsqueda: " + ((e && e.message) || e)); }
+      } else if (f.id === "mangaball") {
+        // BUG de la 0.4.92 arreglado de paso: MangaBall tampoco tenía
+        // rama aquí (caía al scraping de /manga/?q= tras su muro).
+        results = await mbBuscar(q, sec === "adultos");
+      } else if (f.id === "manhwaweb") {
+        results = sec === "adultos" ? await mwBuscarAdultos(q) : await mwBuscar(q);
+        // v0.4.29 — sus portadas al almacén; el dibujado las toma de
+        // ahí (el estado viaja con URLs cortas: 64 KB de tope).
+        try { await mwPrecarga(results, 8); } catch (e) { log("MW portadas búsqueda: " + ((e && e.message) || e)); }
+      } else if (f.id === "shademanga") {
+        results = sec === "adultos" ? await smBuscarAdultos(q) : await smBuscar(q);
+      } else {
+        // v0.4.25 — LeerCapitulo: "/?s=" ya no busca (devuelve la portada);
+        // el buscador del sitio es ahora la página del catálogo con ?q=.
+        const ruta = f.id === "lectorxd"
+          ? "/catalogo?filters=true&orderBy=recent&search=" + encodeURIComponent(q)
+          : "/manga/?q=" + encodeURIComponent(q);
+        const html = await getHtmlDe(f, ruta);
+        results = cardsDe(f, html, 30);
+      }
+      return { state: { results: results, resultsQ: q, resultsSec: sec },
+
+        toast: results.length ? results.length + " resultados" : "Sin resultados" };
+}
 export async function screenEvent(ev) {
   const name = ev.name;
   const state = ev.state || {};
@@ -9951,6 +10101,8 @@ export async function screenEvent(ev) {
         const c = getJson("cat", null);
         if (!c || typeof c !== "object") return await cargarCatalogo({ genre: "", type: "", status: "", order: "", demo: "" }, 1, false);
       }
+      // v0.5.4 — al abrir la ruta de IA: despensa o petición nueva.
+      if (r.name === "ia") return await iaCargar(state, false);
       // v0.4.79 — PANTALLA ENTERA: la op fullscreen (Kino 0.9.84) viste
       // TODO el lienzo de MangaTrack, no solo el lector: Inicio, fichas,
       // catálogo y buscador a borde a borde, sin barra de Kino ni del
@@ -10859,68 +11011,7 @@ export async function screenEvent(ev) {
     if (name === "search") {
       const q = String((ev.value && ev.value.q) || "").trim();
       if (!q) return { toast: "Escribe un título." };
-      // v0.4.105 — en modo 18+ la búsqueda le pregunta a la fuente 18+
-      // activa (Hitomi con sus nozomi/B-tree, TMO/NHentai/ExHentai con
-      // su buscador web). El desplegable de sección no existe aquí.
-      if (modo18On()) {
-        const f18 = fuente18Activa();
-        let res18 = [];
-        try {
-          if (f18.id === "hitomi") res18 = await hnBuscar(q);
-          else if (f18.id === "tmohentai") res18 = await thBuscar(q);
-          else if (f18.id === "nhentaito") res18 = await nnBuscar(q);
-          else res18 = await exBuscar(q);
-        } catch (e18) {
-          log("busca 18+ " + f18.id + ": " + ((e18 && e18.message) || e18));
-          return { toast: (e18 && e18.userMessage) || "La búsqueda en " + f18.nombre + " falló. Inténtalo de nuevo." };
-        }
-        return { state: { results: res18, resultsQ: q, resultsSec: "" },
-          toast: res18.length ? res18.length + " resultados" : "Sin resultados" };
-      }
-      // v0.4.99 — ShadeManga: el desplegable de la pantalla de busca
-      // elige sección (Todo el sitio / Solo +18). BUG de la 0.4.95
-      // arreglado de paso: la pantalla de búsqueda tenía su propia
-      // cadena de fuentes y ShadeManga NO estaba (caía al scraping de
-      // /manga/?q=, que su muro niega): buscar no devolvía nada.
-      // v0.4.100 — el desplegable se generaliza: MangaDex y ManhwaWeb
-      // buscan de verdad SOLO dentro del +18; MangaBall no expone flag
-      // adulto por ítem, así que su «+18» mezcla todo el sitio.
-      const sec = String((ev.value && ev.value.sec) || "");
-      const f = fuenteActiva();
-      let results = [];
-      if (f.id === "mangadex") {
-        results = sec === "adultos" ? await mdBuscarAdultos(q) : await mdSearch(q);
-      } else if (f.id === "inmanga") {
-        results = await imBuscar(q);
-      } else if (f.id === "mangaoni") {
-        results = await moBuscar(q);
-      } else if (f.id === "mangasin") {
-        results = await msBuscar(q);
-        // v0.4.30 — sus portadas al almacén, igual que las de MW.
-        try { await msPrecarga(results, 8); } catch (e) { log("MS portadas búsqueda: " + ((e && e.message) || e)); }
-      } else if (f.id === "mangaball") {
-        // BUG de la 0.4.92 arreglado de paso: MangaBall tampoco tenía
-        // rama aquí (caía al scraping de /manga/?q= tras su muro).
-        results = await mbBuscar(q, sec === "adultos");
-      } else if (f.id === "manhwaweb") {
-        results = sec === "adultos" ? await mwBuscarAdultos(q) : await mwBuscar(q);
-        // v0.4.29 — sus portadas al almacén; el dibujado las toma de
-        // ahí (el estado viaja con URLs cortas: 64 KB de tope).
-        try { await mwPrecarga(results, 8); } catch (e) { log("MW portadas búsqueda: " + ((e && e.message) || e)); }
-      } else if (f.id === "shademanga") {
-        results = sec === "adultos" ? await smBuscarAdultos(q) : await smBuscar(q);
-      } else {
-        // v0.4.25 — LeerCapitulo: "/?s=" ya no busca (devuelve la portada);
-        // el buscador del sitio es ahora la página del catálogo con ?q=.
-        const ruta = f.id === "lectorxd"
-          ? "/catalogo?filters=true&orderBy=recent&search=" + encodeURIComponent(q)
-          : "/manga/?q=" + encodeURIComponent(q);
-        const html = await getHtmlDe(f, ruta);
-        results = cardsDe(f, html, 30);
-      }
-      return { state: { results: results, resultsQ: q, resultsSec: sec },
-
-        toast: results.length ? results.length + " resultados" : "Sin resultados" };
+      return await buscarQ(q, String((ev.value && ev.value.sec) || ""));
     }
     if (name === "dimsTick") {
       const r = state.reader;
@@ -11231,6 +11322,14 @@ export async function screenEvent(ev) {
           }
         }
       }
+    }
+    // v0.5.4 — Recomendaciones IA (SusejingIA): recargar y abrir un título.
+    if (name === "iaRecargar") return await iaCargar(state, true);
+    if (name === "iaIr") {
+      const tIa = String(ev.arg || "").trim();
+      if (!tIa) return { toast: "Recomendación sin título." };
+      const ria = await buscarQ(tIa, "");
+      return Object.assign({ route: { push: "search" } }, ria);
     }
     // v0.4.18 — el 403 del catálogo de Mangas.in YA NO abre ventanita
     // aquí: msCatalog hace su propia ventana de rescate (manual, con
@@ -11694,6 +11793,9 @@ function yoBody() {
       "syncAbrir"),
     yoPuerta("yoAni", "heart", "Mi AniList", "My AniList",
       "Tu cuenta: leyendo, pendiente, completos… y colecciones vivas", "Your account: reading, planned, completed… and live collections", "miAniSeccion"),
+    yoPuerta("yoIA", "magic", "Recomendaciones IA", "AI recommendations",
+      "SusejingIA te sugiere mangas según tus favoritos",
+      "SusejingIA suggests manga from your favourites", "iaAbrir"),
     yoPuerta("yoFuentes", "language", "Fuentes del Inicio", "Home sources",
       "Cambia la fuente de los rieles del Inicio", "Switch the source of the Home rails", "fuentesOpen"),
     yoPuerta("yoFuentes18", "lock", "Fuentes 18+", "18+ sources",
