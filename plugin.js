@@ -1117,7 +1117,7 @@
 // Las dos son aditivas: un Kino más antiguo lo ignora y sigue con la
 // tira vertical de siempre, sin queja ni rechazo.
 
-const VERSION = "0.5.8";
+const VERSION = "0.5.9";
 const BASE = "https://www.leercapitulo.co";   // base de los helpers de LeerCapitulo
 // Capítulos que se muestran a la vez en el detalle de una serie (una
 // "ventana"): el estado de una pantalla de Kino admite 64 KB y una
@@ -11301,6 +11301,31 @@ export async function screenEvent(ev) {
       return await alVincularFlujo(m);
     }
     if (name === "retry") return { state: { _r: Date.now() } };
+    if (name === "iaAbrir") {
+      // v0.5.8 — patrón exacto de colsOpen: solo route, sin state ni toast.
+      // Toda la carga la hace la rama open de la ruta "ia"; el log queda
+      // como testigo en el registro para diagnosticar el toque.
+      log("ia: toque recibido");
+      return { route: { push: "ia" } };
+    }
+
+    if (name === "iaRecargar") {
+      let ria1 = null;
+      try {
+        ria1 = await Promise.race([
+          iaCargar(state, true),
+          kino.sleep(12000).then(function () { return null; })
+        ]);
+      } catch (eIa1) { ria1 = null; }
+      if (!ria1) ria1 = { state: { iaLista: state.iaLista || null, iaError: "SusejingIA tardó demasiado en responder. Inténtalo otra vez en un momento." } };
+      return ria1;
+    }
+    if (name === "iaIr") {
+      const tIa = String(ev.arg || "").trim();
+      if (!tIa) return { toast: "Recomendación sin título." };
+      const ria = await buscarQ(tIa, "");
+      return Object.assign({ route: { push: "search" } }, ria);
+    }
     return null;
   } catch (e) {
     log("error en evento " + name + ": " + ((e && e.message) || e));
@@ -11329,31 +11354,6 @@ export async function screenEvent(ev) {
           }
         }
       }
-    }
-    if (name === "iaAbrir") {
-      // v0.5.8 — patrón exacto de colsOpen: solo route, sin state ni toast.
-      // Toda la carga la hace la rama open de la ruta "ia"; el log queda
-      // como testigo en el registro para diagnosticar el toque.
-      log("ia: toque recibido");
-      return { route: { push: "ia" } };
-    }
-
-    if (name === "iaRecargar") {
-      let ria1 = null;
-      try {
-        ria1 = await Promise.race([
-          iaCargar(state, true),
-          kino.sleep(12000).then(function () { return null; })
-        ]);
-      } catch (eIa1) { ria1 = null; }
-      if (!ria1) ria1 = { state: { iaLista: state.iaLista || null, iaError: "SusejingIA tardó demasiado en responder. Inténtalo otra vez en un momento." } };
-      return ria1;
-    }
-    if (name === "iaIr") {
-      const tIa = String(ev.arg || "").trim();
-      if (!tIa) return { toast: "Recomendación sin título." };
-      const ria = await buscarQ(tIa, "");
-      return Object.assign({ route: { push: "search" } }, ria);
     }
     // v0.4.18 — el 403 del catálogo de Mangas.in YA NO abre ventanita
     // aquí: msCatalog hace su propia ventana de rescate (manual, con
