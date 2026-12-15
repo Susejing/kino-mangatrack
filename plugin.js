@@ -1117,7 +1117,7 @@
 // Las dos son aditivas: un Kino más antiguo lo ignora y sigue con la
 // tira vertical de siempre, sin queja ni rechazo.
 
-const VERSION = "0.5.7";
+const VERSION = "0.5.8";
 const BASE = "https://www.leercapitulo.co";   // base de los helpers de LeerCapitulo
 // Capítulos que se muestran a la vez en el detalle de una serie (una
 // "ventana"): el estado de una pantalla de Kino admite 64 KB y una
@@ -10102,7 +10102,14 @@ export async function screenEvent(ev) {
         if (!c || typeof c !== "object") return await cargarCatalogo({ genre: "", type: "", status: "", order: "", demo: "" }, 1, false);
       }
       // v0.5.4 — al abrir la ruta de IA: despensa o petición nueva.
-      if (r.name === "ia") return await iaCargar(state, false);
+      if (r.name === "ia") {
+        log("ia: abriendo pantalla");
+        try { return await iaCargar(state, false); }
+        catch (eIa0) {
+          log("ia: fallo abierto " + ((eIa0 && (eIa0.code || eIa0.message)) || eIa0));
+          return { state: { iaLista: null, iaDe: "", iaError: iaErrorTxt(eIa0) } };
+        }
+      }
       // v0.4.79 — PANTALLA ENTERA: la op fullscreen (Kino 0.9.84) viste
       // TODO el lienzo de MangaTrack, no solo el lector: Inicio, fichas,
       // catálogo y buscador a borde a borde, sin barra de Kino ni del
@@ -11324,14 +11331,13 @@ export async function screenEvent(ev) {
       }
     }
     if (name === "iaAbrir") {
-      // v0.5.7 — al toque y sin esperas: despensa si está fresca, y la
-      // pantalla avisa mientras el evento open pide lo que falta.
-      const cache0 = getJson("iaRec", null);
-      const fresca0 = cache0 && Array.isArray(cache0.lista) && cache0.lista.length && (Date.now() - (cache0.ts || 0)) < 6 * 3600 * 1000;
-      if (fresca0) return { route: { push: "ia" }, state: { iaLista: cache0.lista, iaDe: "despensa", iaError: "" } };
-      return { route: { push: "ia" }, state: { iaLista: null, iaError: "" }, toast: "SusejingIA: buscando recomendaciones…" };
+      // v0.5.8 — patrón exacto de colsOpen: solo route, sin state ni toast.
+      // Toda la carga la hace la rama open de la ruta "ia"; el log queda
+      // como testigo en el registro para diagnosticar el toque.
+      log("ia: toque recibido");
+      return { route: { push: "ia" } };
     }
-    // v0.5.4 — Recomendaciones IA (SusejingIA): recargar y abrir un título.
+
     if (name === "iaRecargar") {
       let ria1 = null;
       try {
