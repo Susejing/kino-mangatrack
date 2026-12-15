@@ -1117,7 +1117,7 @@
 // Las dos son aditivas: un Kino más antiguo lo ignora y sigue con la
 // tira vertical de siempre, sin queja ni rechazo.
 
-const VERSION = "0.5.9";
+const VERSION = "0.5.10";
 const BASE = "https://www.leercapitulo.co";   // base de los helpers de LeerCapitulo
 // Capítulos que se muestran a la vez en el detalle de una serie (una
 // "ventana"): el estado de una pantalla de Kino admite 64 KB y una
@@ -10104,7 +10104,20 @@ export async function screenEvent(ev) {
       // v0.5.4 — al abrir la ruta de IA: despensa o petición nueva.
       if (r.name === "ia") {
         log("ia: abriendo pantalla");
-        try { return await iaCargar(state, false); }
+        try {
+          // v0.5.10 — tope de 20s: si SusejingIA no responde (sin llave y
+          // Kilo saturado), la pantalla avisa en vez de quedarse pidiendo
+          // para siempre. La respuesta tardía se descarta.
+          const ria0 = await Promise.race([
+            iaCargar(state, false),
+            kino.sleep(20000).then(function () { return null; })
+          ]);
+          if (!ria0) {
+            log("ia: abierto sin respuesta en 20s");
+            return { state: { iaLista: null, iaDe: "", iaError: "SusejingIA tardó demasiado en responder. Pega una llave (Mistral, Groq u OpenRouter) en Ajustes ▸ SusejingIA, o reintenta en un rato." } };
+          }
+          return ria0;
+        }
         catch (eIa0) {
           log("ia: fallo abierto " + ((eIa0 && (eIa0.code || eIa0.message)) || eIa0));
           return { state: { iaLista: null, iaDe: "", iaError: iaErrorTxt(eIa0) } };
