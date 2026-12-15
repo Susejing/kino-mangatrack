@@ -1117,7 +1117,7 @@
 // Las dos son aditivas: un Kino más antiguo lo ignora y sigue con la
 // tira vertical de siempre, sin queja ni rechazo.
 
-const VERSION = "0.5.6";
+const VERSION = "0.5.7";
 const BASE = "https://www.leercapitulo.co";   // base de los helpers de LeerCapitulo
 // Capítulos que se muestran a la vez en el detalle de una serie (una
 // "ventana"): el estado de una pantalla de Kino admite 64 KB y una
@@ -11324,17 +11324,12 @@ export async function screenEvent(ev) {
       }
     }
     if (name === "iaAbrir") {
-      // v0.5.6 — carrera con reloj: si la IA tarda demasiado, abrimos la
-      // pantalla igual con aviso, en vez de dejar el toque muerto.
-      let ria0 = null;
-      try {
-        ria0 = await Promise.race([
-          iaCargar(state, false),
-          new Promise(function (res) { setTimeout(function () { res(null); }, 8000); })
-        ]);
-      } catch (eIa0) { ria0 = null; }
-      if (!ria0) ria0 = { state: { iaLista: null, iaError: "SusejingIA tardó demasiado en responder. Toca «Pedir otras recomendaciones» para reintentar." }, toast: "La IA está tardando; abrimos la pantalla igual." };
-      return Object.assign({ route: { push: "ia" } }, ria0);
+      // v0.5.7 — al toque y sin esperas: despensa si está fresca, y la
+      // pantalla avisa mientras el evento open pide lo que falta.
+      const cache0 = getJson("iaRec", null);
+      const fresca0 = cache0 && Array.isArray(cache0.lista) && cache0.lista.length && (Date.now() - (cache0.ts || 0)) < 6 * 3600 * 1000;
+      if (fresca0) return { route: { push: "ia" }, state: { iaLista: cache0.lista, iaDe: "despensa", iaError: "" } };
+      return { route: { push: "ia" }, state: { iaLista: null, iaError: "" }, toast: "SusejingIA: buscando recomendaciones…" };
     }
     // v0.5.4 — Recomendaciones IA (SusejingIA): recargar y abrir un título.
     if (name === "iaRecargar") {
@@ -11342,7 +11337,7 @@ export async function screenEvent(ev) {
       try {
         ria1 = await Promise.race([
           iaCargar(state, true),
-          new Promise(function (res) { setTimeout(function () { res(null); }, 8000); })
+          kino.sleep(12000).then(function () { return null; })
         ]);
       } catch (eIa1) { ria1 = null; }
       if (!ria1) ria1 = { state: { iaLista: state.iaLista || null, iaError: "SusejingIA tardó demasiado en responder. Inténtalo otra vez en un momento." } };
