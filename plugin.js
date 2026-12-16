@@ -1117,7 +1117,21 @@
 // Las dos son aditivas: un Kino más antiguo lo ignora y sigue con la
 // tira vertical de siempre, sin queja ni rechazo.
 
-const VERSION = "0.5.10";
+// v0.5.11 — LA OPCIÓN A «EL TOQUE ELEGANTE» (petición de la persona, 16
+// dic): la misma pantalla de siempre con las piezas finas del lienzo de
+// Kino, estilo app de manga, SIN perder nada: (1) PORTADAS
+// PROTAGONISTAS — las tarjetas de TODOS los rieles (Populares,
+// Recién actualizados, Actualizados, Series añadidas, Scans, Seguir
+// leyendo, Lo que sigo, relacionados y autor) pasan de 120 a 148 dp de
+// ancho: la portada manda, como en las apps bonitas de referencia;
+// la cuadrícula y el lector quedan intactos. (2) ENCABEZADOS CON
+// CONTADOR-BADGE — todos los rieles estrenan el encabezado de la casa
+// (título + Badge con el número de series), el mismo que ya lucían
+// «Lo que sigo» y «Seguir leyendo». Mismas llaves, mismos eventos,
+// misma dieta de nodos (tope 12 por riel, lección 0.4.89), mismas
+// secciones y orden: nada se pierde.
+
+const VERSION = "0.5.11";
 const BASE = "https://www.leercapitulo.co";   // base de los helpers de LeerCapitulo
 // Capítulos que se muestran a la vez en el detalle de una serie (una
 // "ventana"): el estado de una pantalla de Kino admite 64 KB y una
@@ -7737,7 +7751,7 @@ function posterCard(it, prefix, rail) {
     fallback: { type: "Column", padding: 16, crossAxisAlignment: "center",
       children: [{ type: "Icon", name: "list", color: "muted" }] },
   };
-  if (rail) img.width = 120;
+  if (rail) img.width = 148; // v0.5.11 — portada protagonista (era 120)
   // v0.4.35 — portadas de las casas con muro con su presentación para
   // el pintor de Kino (inofensivo hoy: un Kino sin `headers` las pide
   // desnudas como siempre y salta el mismo icono de siempre; la copia
@@ -7802,7 +7816,13 @@ function railOf(titulo, tituloEn, items, key, prefix) {
   // que el riel trajo, no las 12 que muestra la tira (dieta 0.4.89:
   // el tope de 600 nodos del contrato se comía el corazón flotante).
   return [
-    { type: "Text", text: contado(titulo, items.length), textEn: contado(tituloEn, items.length), style: "h3", padding: 16 },
+    // v0.5.11 — encabezado de la casa: título + Badge con el contador
+    // (el mismo estilo de «Lo que sigo» y «Seguir leyendo»), en lugar
+    // del contador dentro del texto.
+    { type: "Row", gap: 8, padding: { h: 16 }, children: [
+      { type: "Text", text: titulo, textEn: tituloEn, style: "h3" },
+      { type: "Badge", text: String(items.length) },
+    ] },
     { type: "SingleChildScrollView", key: key, direction: "horizontal", padding: 16,
       children: [{ type: "Row", gap: 8,
         children: items.slice(0, 12).map((it) => posterCard(it, prefix, true))
@@ -12580,7 +12600,7 @@ function paraCard(it, rail) {
     aspect: "2:3", fit: "cover", focus: "top", alt: titulo, altEn: titulo,
     fallback: { type: "Column", padding: 16, crossAxisAlignment: "center",
       children: [{ type: "Icon", name: "list", color: "muted" }] } };
-  if (rail) img.width = 120;
+  if (rail) img.width = 148; // v0.5.11 — portada protagonista (era 120)
   // v0.4.83 — LA TARJETA JUSTA aquí también: título UN Text maxLines 2 y
   // el «por qué» a una línea; el maxWidth de la 0.4.82 sale.
   const card = { type: "Card", key: "pt-" + it.id, flush: true,
