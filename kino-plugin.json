@@ -1,7 +1,7 @@
 {
   "id": "mangatrack",
   "name": "MangaTrack",
-  "version": "0.5.11",
+  "version": "0.5.12",
   "categories": [
     "manga"
   ],
@@ -82,7 +82,8 @@
     "room",
     "resolve",
     "search",
-    "homeWidget"
+    "homeWidget",
+    "episodes"
   ],
   "recommends": [
     "Susejing/kino-anitrack",
@@ -171,6 +172,6 @@
   ],
   "signature": {
     "authorKey": "be399eb52081ebfee672d8dc768ee2ddb3c141a0fd55f8238c8c2290add57e7a",
-    "value": "29c96b2cc8c29f0fa5befff01b395b31fbf5f92758c21218811031c8674bd8584e2d48ec95c86e9d884a9dc4676057b76f749bd14216a0dda5b4bb7a2a48e908"
+    "value": "620dd9a1169085d292b10142ab25224633b25e980b7fea030a8840d437d5580f048a6be6cb357cd31b87ed458259b257277d7ca21a31387fd95e1737f7184400"
   }
 }
