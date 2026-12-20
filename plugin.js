@@ -1131,7 +1131,7 @@
 // misma dieta de nodos (tope 12 por riel, lección 0.4.89), mismas
 // secciones y orden: nada se pierde.
 
-const VERSION = "0.5.11";
+const VERSION = "0.5.12";
 const BASE = "https://www.leercapitulo.co";   // base de los helpers de LeerCapitulo
 // Capítulos que se muestran a la vez en el detalle de una serie (una
 // "ventana"): el estado de una pantalla de Kino admite 64 KB y una
@@ -5178,12 +5178,48 @@ export async function search(q) {
         title: String(c.title).slice(0, 200),
         kind: "series",
         poster: c.poster || undefined,
+        open: { screen: { route: "detail", args: { url: c.url } } },
       });
     }
     return items;
   } catch (e) {
     log("search: " + ((e && e.message) || e));
     return [];
+  }
+}
+
+export async function episodes(ref) {
+  await null;
+  try {
+    const url = (ref && typeof ref === "object") ? String(ref.url || ref.ref || "") : String(ref || "");
+    if (!url) kino.error("not_found", "episodes: sin ref");
+    const r = await cargarSerie(url, false);
+    if (r && r.toast) kino.error("not_found", r.toast);
+    const d = (r && r.state && r.state.detail) ? r.state.detail : null;
+    let caps = d && Array.isArray(d.chapters) ? d.chapters : [];
+    if (!caps.length) {
+      const guardados = getJsonCache("caps:" + url, null);
+      if (Array.isArray(guardados) && guardados.length) caps = guardados;
+    }
+    if (!caps.length) kino.error("not_found", "Sin capítulos todavía.");
+    const eps = [];
+    const usados = Object.create(null);
+    for (let i = 0; i < caps.length && eps.length < 600; i++) {
+      const c = caps[i];
+      if (!c || !c.url) continue;
+      let num = parseInt(String(c.num != null ? c.num : (i + 1)), 10);
+      if (!(num >= 1 && num <= 99999) || usados[num]) {
+        num = i + 1;
+        while (usados[num]) num++;
+      }
+      usados[num] = true;
+      eps.push({ number: num, ref: c.url, title: "Cap. " + num });
+    }
+    if (!eps.length) kino.error("not_found", "Sin capítulos todavía.");
+    log("episodes: " + eps.length + " capítulos");
+    return { episodes: eps };
+  } catch (e) {
+    kino.error("network", "episodes: " + ((e && e.message) || e));
   }
 }
 
@@ -7751,7 +7787,7 @@ function posterCard(it, prefix, rail) {
     fallback: { type: "Column", padding: 16, crossAxisAlignment: "center",
       children: [{ type: "Icon", name: "list", color: "muted" }] },
   };
-  if (rail) img.width = 148; // v0.5.11 — portada protagonista (era 120)
+  if (rail) img.width = 120; // v0.5.12 — de vuelta a 120: 148 no es token de Kino y se descartaba en silencio (lección 0.4.123)
   // v0.4.35 — portadas de las casas con muro con su presentación para
   // el pintor de Kino (inofensivo hoy: un Kino sin `headers` las pide
   // desnudas como siempre y salta el mismo icono de siempre; la copia
@@ -12600,7 +12636,7 @@ function paraCard(it, rail) {
     aspect: "2:3", fit: "cover", focus: "top", alt: titulo, altEn: titulo,
     fallback: { type: "Column", padding: 16, crossAxisAlignment: "center",
       children: [{ type: "Icon", name: "list", color: "muted" }] } };
-  if (rail) img.width = 148; // v0.5.11 — portada protagonista (era 120)
+  if (rail) img.width = 120; // v0.5.12 — de vuelta a 120: 148 no es token de Kino y se descartaba en silencio (lección 0.4.123)
   // v0.4.83 — LA TARJETA JUSTA aquí también: título UN Text maxLines 2 y
   // el «por qué» a una línea; el maxWidth de la 0.4.82 sale.
   const card = { type: "Card", key: "pt-" + it.id, flush: true,
