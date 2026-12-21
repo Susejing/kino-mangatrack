@@ -1131,7 +1131,25 @@
 // misma dieta de nodos (tope 12 por riel, lección 0.4.89), mismas
 // secciones y orden: nada se pierde.
 
-const VERSION = "0.5.12";
+// v0.5.13 — LA OPCIÓN B «PORTADAS QUE SÍ SE VEN» (20 dic 2026): la
+// 0.5.11 puso 148 dp de ancho y las portadas DESAPARECIERON: 148 no es
+// token de la escala de Kino (16|24|32|40|48|64|80|96|120|160|200|240|
+// 320|400|480|640 — kino.d.ts, KinoScreenSize) y un token inválido se
+// DESCARTA EN SILENCIO: la imagen quedaba sin ancho en el eje infinito
+// del riel y el pintor no la dibujaba (la cura de la 0.5.12 fue volver
+// a 120). La Opción B hace bien lo que la A intentó: (1) PORTADAS
+// PROTAGONISTAS de verdad — 160 dp en el teléfono y 200 en TV/escritorio
+// (ambos tokens VÁLIDOS de la escala; el patrón responsive
+// { compact, expanded } ya lo usa la pantalla de detalle desde la
+// 0.4.x), en las tarjetas de riel (posterCard) y en «Para ti»
+// (paraCard); aspecto 2:3, fit cover y focus top intactos. (2)
+// ENCABEZADOS UNIFORMES — «Para ti» y «Series de X» se suben al mismo
+// encabezado con insignia de los rieles (Row título h3 + Badge), el
+// estilo de las apps de manga de referencia. Mismas llaves, mismos
+// eventos, mismas secciones y orden, dieta de nodos intacta (los
+// agregados son 4 nodos chicos).
+
+const VERSION = "0.5.13";
 const BASE = "https://www.leercapitulo.co";   // base de los helpers de LeerCapitulo
 // Capítulos que se muestran a la vez en el detalle de una serie (una
 // "ventana"): el estado de una pantalla de Kino admite 64 KB y una
@@ -7787,7 +7805,7 @@ function posterCard(it, prefix, rail) {
     fallback: { type: "Column", padding: 16, crossAxisAlignment: "center",
       children: [{ type: "Icon", name: "list", color: "muted" }] },
   };
-  if (rail) img.width = 120; // v0.5.12 — de vuelta a 120: 148 no es token de Kino y se descartaba en silencio (lección 0.4.123)
+  if (rail) img.width = { compact: 160, expanded: 200 }; // v0.5.13 — Opción B: portada protagonista con tokens VÁLIDOS de la escala de Kino (160 teléfono, 200 TV/escritorio); el 148 de la 0.5.11 no era token y Kino descartaba la imagen entera (lección 0.5.12)
   // v0.4.35 — portadas de las casas con muro con su presentación para
   // el pintor de Kino (inofensivo hoy: un Kino sin `headers` las pide
   // desnudas como siempre y salta el mismo icono de siempre; la copia
@@ -8526,8 +8544,12 @@ async function homeTree() {
           .concat(sigoTodos.length >= 3 ? [verMasCard("railSigo")] : []) }] },
   ] : [];
   const gridSeries = mixtas.length ? [
-    { type: "Text", text: "Series de " + f.nombre, textEn: f.nombre + " series",
-      style: "h3", padding: 16 },
+    // v0.5.13 — encabezado uniforme con insignia (el mismo estilo de los
+    // rieles): la cuadrícula hereda el lenguaje visual de la casa.
+    { type: "Row", gap: 8, padding: { h: 16 }, children: [
+      { type: "Text", text: "Series de " + f.nombre, textEn: f.nombre + " series", style: "h3" },
+      { type: "Badge", text: String(mixtas.length) },
+    ] },
     gridOf(mixtas.slice(0, 18), VACIO_SERIES),
   ] : [];
   const catalogo = [
@@ -12636,7 +12658,7 @@ function paraCard(it, rail) {
     aspect: "2:3", fit: "cover", focus: "top", alt: titulo, altEn: titulo,
     fallback: { type: "Column", padding: 16, crossAxisAlignment: "center",
       children: [{ type: "Icon", name: "list", color: "muted" }] } };
-  if (rail) img.width = 120; // v0.5.12 — de vuelta a 120: 148 no es token de Kino y se descartaba en silencio (lección 0.4.123)
+  if (rail) img.width = { compact: 160, expanded: 200 }; // v0.5.13 — Opción B: portada protagonista con tokens VÁLIDOS de la escala de Kino (160 teléfono, 200 TV/escritorio); el 148 de la 0.5.11 no era token y Kino descartaba la imagen entera (lección 0.5.12)
   // v0.4.83 — LA TARJETA JUSTA aquí también: título UN Text maxLines 2 y
   // el «por qué» a una línea; el maxWidth de la 0.4.82 sale.
   const card = { type: "Card", key: "pt-" + it.id, flush: true,
@@ -12652,9 +12674,16 @@ function paraCard(it, rail) {
 // sus tarjetas; si todavía no, la puerta de entrada que las arma.
 function paraTiRail() {
   const p = getJson("paraTi", null);
-  const items = (p && Array.isArray(p.items)) ? p.items.slice(0, 8) : [];
+  const todos = (p && Array.isArray(p.items)) ? p.items : [];
+  const items = todos.slice(0, 8);
   if (items.length >= 3) return [
-    { type: "Text", text: "Para ti", textEn: "For you", style: "h3", padding: 16 },
+    // v0.5.13 — encabezado uniforme de la casa: título + Badge con el
+    // total de sugerencias, el mismo estilo de los rieles (Lo que sigo,
+    // Seguir leyendo, Populares…).
+    { type: "Row", gap: 8, padding: { h: 16 }, children: [
+      { type: "Text", text: "Para ti", textEn: "For you", style: "h3" },
+      { type: "Badge", text: String(todos.length) },
+    ] },
     { type: "SingleChildScrollView", key: "railPara", direction: "horizontal", padding: 16,
       children: [{ type: "Row", gap: 8,
         children: items.map((it) => paraCard(it, true)).concat([
