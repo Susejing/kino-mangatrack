@@ -14,6 +14,36 @@
 // You should have received a copy of the GNU General Public License
 // along with this program.  If not, see <https://www.gnu.org/licenses/>.
 
+// MangaTrack v0.7.0 «EL ESTILO DE VIDEO» — la corrección del rumbo: la
+// persona trajo LAS capturas de verdad (sus plugins de video Fylmo,
+// TeleLatino y MegaVideo) y el estilo que le gusta NO era el Home de
+// Bilibili: es el lienzo propio de esos plugins, hecho a mano — hero
+// de pantalla completa con su título sobre la imagen y sus botones
+// («Ver ahora» + «Más info»), filas con encabezados DE COLOR, tarjetas
+// de portada 2:3 con esquinas redondeadas grandes, título y subtítulo
+// gris («(2026)», «Cap. N»), cuadrículas de «recién agregadas» y, la
+// firma de la casa, el «Top 10 de la semana» con NÚMEROS ENORMES
+// pintados sobre la portada. Adaptado a mangas: (1) el hero estrena
+// «Leer ahora» (antes «Ver serie») y viaja SIEMPRE con una imagen
+// http/https (posterOrig si el muro ya decoró la portada como data: —
+// el banner de la casa no digiere data:) con su presentación de
+// Referer para las casas con muro. (2) NUEVO rail «Top 10 de la
+// semana» justo debajo del hero, de las populares, con topCardDe():
+// Stack con la portada y el número (style hero, bold, color primary
+// del tema — el verde de Fylmo en su teléfono) posicionado abajo a la
+// izquierda SOBRE la portada (positioned del contrato, Task 17). (3)
+// TODAS las tarjetas vuelven a ser de lienzo propio (posterCard,
+// refundada al estilo de video: Card flush con borderRadius large,
+// insignia NUEVO en la esquina de la Card — el «EN VIVO» de Fylmo,
+// contrato Task 15 — título y subtítulo muted), porque el subtítulo
+// gris bajo el título NO existe en la tarjeta nativa y el número del
+// Top 10 tampoco. (4) Los encabezados de sección van en color
+// primario bold (seccionHeader): el verde de los títulos de Fylmo,
+// con su insignia de contador de siempre. Mismas llaves, mismos
+// eventos (openSeries/paraAbrir), mismos rieles guardados, misma
+// dieta de nodos (el Top 10 suma ~60; la cuadrícula «Series de X»
+// baja de 18 a 12 para pagarlos). titleCardDe queda definida (sin
+// usos) por si la persona quiere volver a la casa nativa.
 // MangaTrack v0.6.0 «LA CASA NATIVA» — el rediseño del Inicio que pidió la
 // persona: que se vea como los plugins de VIDEO de Kino (su Bilibili, su
 // FlixTrack), «hermoso, interfaz bien detallada, no solo portadas
@@ -1175,7 +1205,7 @@
 // eventos, mismas secciones y orden, dieta de nodos intacta (los
 // agregados son 4 nodos chicos).
 
-const VERSION = "0.6.0";
+const VERSION = "0.7.0";
 const BASE = "https://www.leercapitulo.co";   // base de los helpers de LeerCapitulo
 // Capítulos que se muestran a la vez en el detalle de una serie (una
 // "ventana"): el estado de una pantalla de Kino admite 64 KB y una
@@ -7822,43 +7852,94 @@ function chipsGenero(f) {
     options: opciones.map(function (g) { return { value: g[0], label: g[1] }; }) }];
 }
 
+// v0.7.0 «EL ESTILO DE VIDEO» — la tarjeta del Inicio, refundada al
+// estilo de los plugins de video de la persona (Fylmo, TeleLatino,
+// MegaVideo): Card flush con esquinas GRANDES (borderRadius large, el
+// token de la casa — «esquinas redondeadas grandes» de las capturas),
+// la portada a sangre (fit cover, focus top, 2:3), el título y, cuando
+// lo hay, el SUBTÍTULO GRIS de las capturas («Cap. N», la edad del
+// capítulo). La insignia NUEVO ya no es un hijo apilado sobre la
+// portada (la 0.4.79 comía un renglón entero): es el `badge` del
+// contrato (Task 15, sobre una Card con onTap), dibujada por Kino en
+// la esquina superior derecha de la tarjeta — el mismo puesto del
+// «EN VIVO» de Fylmo. El toque sigue mandando openSeries de siempre.
 function posterCard(it, prefix, rail) {
-  // v0.4.79 — PORTADA A SANGRE: fit "cover" recorta y llena la caja
-  // de 2:3 (adiós el prado vacío de las portadas angostas); focus "top"
-  // mira al tope, donde vive el arte de las portadas manga/webtoon. El
-  // lector de páginas NO pasa por aquí: sus imágenes siguen íntegras.
   const img = {
     type: "Image", url: it.poster || "", aspect: "2:3",
     fit: "cover", focus: "top",
     alt: it.title, altEn: it.title,
-    fallback: { type: "Column", padding: 16, crossAxisAlignment: "center",
-      children: [{ type: "Icon", name: "list", color: "muted" }] },
+    // v0.7.0 — respaldo liviano (un Icon, no la Columna de dos nodos
+    // de la 0.4.79): la dieta de nodos paga el Top 10 nuevo.
+    fallback: { type: "Icon", name: "list", color: "muted" },
   };
-  if (rail) img.width = { compact: 160, expanded: 200 }; // v0.5.13 — Opción B: portada protagonista con tokens VÁLIDOS de la escala de Kino (160 teléfono, 200 TV/escritorio); el 148 de la 0.5.11 no era token y Kino descartaba la imagen entera (lección 0.5.12)
-  // v0.4.35 — portadas de las casas con muro con su presentación para
-  // el pintor de Kino (inofensivo hoy: un Kino sin `headers` las pide
-  // desnudas como siempre y salta el mismo icono de siempre; la copia
-  // local convertida sigue ganando cuando existe).
+  if (rail) img.width = { compact: 160, expanded: 200 }; // tokens de la escala de Kino (lección 0.5.12)
+  // Las casas con muro viajan con su presentación para el pintor.
   const hdrs = imgHeadersDeUrl(it.url);
   if (hdrs) img.headers = hdrs;
-  // v0.4.79 — la insignia NUEVO: encabezadito del propio lienzo de Kino
-  // (Badge), arriba de la portada; solo la traen las tarjetas que la
-  // fila fresca marcó al dibujar (copia ligera: el almacén queda limpio).
-  const hijos = it.nuevo ? [{ type: "Badge", text: "NUEVO", textEn: "NEW" }] : [];
-  hijos.push(img);
-  // v0.4.83 — LA TARJETA JUSTA: el título es UN Text con maxLines 2 (la
-  // receta literal de AniJing, que en este mismo teléfono no deja franja);
-  // el maxWidth de la 0.4.82 sale: en el teléfono no se notó.
   const card = {
     type: "Card", key: serieKey(prefix, it.url), flush: true,
+    borderRadius: "large",
     onTap: { event: "openSeries", arg: it.url },
-    children: hijos.concat([textoTitulo(it.title)])
-      // v0.4.26 — etiqueta opcional bajo el título (capítulo y edad de
-      // los «Recién actualizados»); las demás tarjetas no la traen.
+    children: [img, textoTitulo(it.title)]
       .concat(it.label ? [{ type: "Text", text: it.label, textEn: it.label,
-        style: "caption", maxLines: 1, color: "muted", padding: 8 }] : []),
+        style: "caption", maxLines: 1, color: "muted", padding: { h: 8, bottom: 8 } }] : []),
   };
+  if (it.nuevo) card.badge = { text: "NUEVO", textEn: "NEW" }; // esquina de la Card (Task 15)
   return card;
+}
+
+// v0.7.0 — el encabezado de sección al estilo de video: título en el
+// COLOR PRIMARIO del tema, bold (el verde de los títulos de Fylmo en
+// las capturas de la persona), con su insignia de contador de siempre
+// («Lo que sigo 500», el pedido de la 0.5.11, intacto).
+function seccionHeader(titulo, tituloEn, n) {
+  const row = [{ type: "Text", text: String(titulo || ""), textEn: String(tituloEn || titulo || ""),
+    style: "h3", bold: true, color: "primary" }];
+  if (n) row.push({ type: "Badge", text: String(n) });
+  return { type: "Row", gap: 8, padding: { h: 16 }, children: row };
+}
+
+// v0.7.0 — la portada http/https de una tarjeta (para los banners de
+// la casa, que no digieren data:): si el muro ya decoró la portada
+// como copia local (data:), la ORIGINAL viaja en posterOrig.
+function posterHttpDe(it) {
+  const p = String((it && it.poster) || "");
+  if (p.indexOf("https://") === 0 || p.indexOf("http://") === 0) return p;
+  const o = String((it && it.posterOrig) || "");
+  if (o.indexOf("https://") === 0 || o.indexOf("http://") === 0) return o;
+  return "";
+}
+
+// v0.7.0 «EL ESTILO DE VIDEO» — LA FIRMA DE LOS PLUGINS DE VIDEO: la
+// tarjeta numerada del «Top 10 de la semana» (Fylmo lo trae verde,
+// MegaVideo con borde blanco; el número ENORME pintado SOBRE la
+// portada, abajo a la izquierda, tapando el arte — Netflix y sus
+// discípulos). Aquí: Card flush con esquinas grandes, Stack con la
+// portada 2:3 a sangre y el número (style hero, bold, color primary
+// del tema de la persona) posicionado (Task 17 del contrato) abajo a
+// la izquierda; el título debajo, como en la fila de Fylmo. El toque
+// manda openSeries de siempre; la llave lleva el prefijo propio «t-».
+function topCardDe(it, idx, prefix) {
+  const img = {
+    type: "Image", url: it.poster || "", aspect: "2:3",
+    fit: "cover", focus: "top",
+    alt: it.title, altEn: it.title,
+    fallback: { type: "Icon", name: "list", color: "muted" },
+    width: { compact: 160, expanded: 200 },
+  };
+  const hdrs = imgHeadersDeUrl(it.url);
+  if (hdrs) img.headers = hdrs;
+  return { type: "Card", key: serieKey(prefix, it.url), flush: true,
+    borderRadius: "large",
+    onTap: { event: "openSeries", arg: it.url },
+    children: [
+      { type: "Stack", children: [
+        img,
+        { type: "Text", text: String(idx), style: "hero", bold: true, color: "primary",
+          positioned: { left: 4, bottom: 4 } },
+      ] },
+      textoTitulo(it.title),
+    ] };
 }
 
 // v0.6.0 «LA CASA NATIVA» — la tarjeta del Inicio es la del Home de
@@ -7911,9 +7992,10 @@ function gridOf(items, vacio) {
   return {
     type: "ListView", key: "grid",
     columns: { compact: 3, medium: 4, expanded: 6 },
-    // v0.6.0 — la cuadrícula también viste la casa nativa (titleCard):
-    // mismo evento openSeries, mismo prefijo de llave «c-» de siempre.
-    items: items.map((it) => titleCardDe(it, "c-", "medium")),
+    // v0.7.0 — la cuadrícula también viste el estilo de video
+    // (posterCard con subtítulo y esquinas grandes): mismo evento
+    // openSeries, mismo prefijo de llave «c-» de siempre.
+    items: items.map((it) => posterCard(it, "c-", false)),
   };
 }
 
@@ -7942,24 +8024,17 @@ function verMasCard(key) {
 
 function railOf(titulo, tituloEn, items, key, prefix, size) {
   if (!items || !items.length) return [];
-  // v0.4.79 — el título del riel lleva su contador («· n»): las series
-  // que el riel trajo, no las 12 que muestra la tira (dieta 0.4.89:
-  // el tope de 600 nodos del contrato se comía el corazón flotante).
   return [
-    // v0.5.11 — encabezado de la casa: título + Badge con el contador
-    // (el mismo estilo de «Lo que sigo» y «Seguir leyendo»), en lugar
-    // del contador dentro del texto.
-    { type: "Row", gap: 8, padding: { h: 16 }, children: [
-      { type: "Text", text: titulo, textEn: tituloEn, style: "h3" },
-      { type: "Badge", text: String(items.length) },
-    ] },
+    // v0.7.0 — encabezado de sección al estilo de video (título en el
+    // color primario del tema + insignia con el contador de siempre).
+    seccionHeader(titulo, tituloEn, items.length),
     { type: "SingleChildScrollView", key: key, direction: "horizontal", padding: 16,
       children: [{ type: "Row", gap: 8,
-        // v0.6.0 — las tarjetas del riel son las del Home de Kino
-        // (titleCard, look de los plugins de video); mismo evento
-        // openSeries, mismas llaves, misma dieta de 12. size medium
-        // (token de la casa) cuando nadie pide otra.
-        children: items.slice(0, 12).map((it) => titleCardDe(it, prefix, size || "medium"))
+        // v0.7.0 — las tarjetas del riel son las del estilo de video
+        // (posterCard: portada 2:3, esquinas grandes, título y
+        // subtítulo gris); mismo evento openSeries, mismas llaves,
+        // misma dieta de 12.
+        children: items.slice(0, 12).map((it) => posterCard(it, prefix, true))
           // v0.4.29 — con 3 series o más ya sale la tarjetita que abre
           // la sección entera (antes pedía 10 y las secciones chicas
           // de LeerCapitulo/LectorXd se quedaban sin su «Ver más»).
@@ -8108,13 +8183,22 @@ async function home18Tree() {
         text: "Destacado de hoy en " + f18.nombre + " (18+)",
         textEn: "Today's pick on " + f18.nombre + " (18+)",
         buttons: [
-          { type: "ElevatedButton", labelText: "Ver serie", labelTextEn: "Open series",
+          // v0.7.0 — el botón habla de LEER (adaptación manga del
+          // «Ver ahora» de los plugins de video; antes «Ver serie»).
+          { type: "ElevatedButton", labelText: "Leer ahora", labelTextEn: "Read now",
             onPressed: { event: "openSeries", arg: it18.url } },
           { type: "TextButton", labelText: "Buscar", labelTextEn: "Search",
             onPressed: { event: "goSearch" } },
         ],
       };
-      if (it18.poster) hNodo18.image = it18.poster;
+      // v0.7.0 — el banner solo digiere http/https (posterOrig si el
+      // muro decoró la portada como data:), con su presentación.
+      const hImg18 = posterHttpDe(it18);
+      if (hImg18) {
+        hNodo18.image = hImg18;
+        const hHdrs18 = imgHeadersDeUrl(it18.url);
+        if (hHdrs18) hNodo18.headers = hHdrs18;
+      }
       hero18 = [hNodo18];
     }
   }
@@ -8394,8 +8478,8 @@ async function homeTree() {
       actualizados = mwTop(jn, 20);
       const sc = mwScans(jn, 10);
       if (sc.length) {
-        seccionScans = [{ type: "Text", text: "Top grupos scan de ManhwaWeb",
-          textEn: "ManhwaWeb top scan groups", style: "h3", padding: 16 },
+        seccionScans = [seccionHeader("Top grupos scan de ManhwaWeb",
+          "ManhwaWeb top scan groups", sc.length),
           { type: "Column", key: "mwScans", padding: 16, gap: 4,
             children: sc.map((s, i) => ({ type: "Text",
               text: (i + 1) + ". " + s.name + " — " + String(s.caps).replace(/(\d)(?=(\d{3})+$)/g, "$1.") + " capítulos",
@@ -8586,15 +8670,11 @@ async function homeTree() {
     .filter((x) => x.title).sort((a, b) => b.ts - a.ts);
   const hItems = hTodos.slice(0, 12);
   const railHist = hItems.length ? [
-    // v0.4.33 — la insignia con el número de series en lectura da el
-    // toque de las apps de manga al encabezado del riel protagonista.
-    { type: "Row", gap: 8, padding: { h: 16 }, children: [
-      { type: "Text", text: "Seguir leyendo", textEn: "Keep reading", style: "h3" },
-      { type: "Badge", text: String(hTodos.length) },
-    ] },
+    // v0.7.0 — encabezado al estilo de video (color primario + insignia).
+    seccionHeader("Seguir leyendo", "Keep reading", hTodos.length),
     { type: "SingleChildScrollView", key: "railHist", direction: "horizontal", padding: 16,
       children: [{ type: "Row", gap: 8,
-        children: hItems.map((it) => titleCardDe(it, "h-", "large"))
+        children: hItems.map((it) => posterCard(it, "h-", true))
           // v0.4.27 — el riel enseña 12 (15 antes de la dieta 0.4.89);
           // «Ver más» abre el historial
           // entero (hasta 100 series) en cuadrícula.
@@ -8614,23 +8694,18 @@ async function homeTree() {
   // torno); el lote completo va al riel «railSigo» para su «Ver más».
   const sigoItems = sigoMezcla(sigoTodos, 12);
   const railSigo = sigoItems.length ? [
-    { type: "Row", gap: 8, padding: { h: 16 }, children: [
-      { type: "Text", text: "Lo que sigo", textEn: "Following", style: "h3" },
-      { type: "Badge", text: String(sigoTodos.length) },
-    ] },
+    seccionHeader("Lo que sigo", "Following", sigoTodos.length),
     { type: "SingleChildScrollView", key: "railSigo", direction: "horizontal", padding: 16,
       children: [{ type: "Row", gap: 8,
-        children: sigoItems.map((it) => titleCardDe(it, "s-", "large"))
+        children: sigoItems.map((it) => posterCard(it, "s-", true))
           .concat(sigoTodos.length >= 3 ? [verMasCard("railSigo")] : []) }] },
   ] : [];
   const gridSeries = mixtas.length ? [
-    // v0.5.13 — encabezado uniforme con insignia (el mismo estilo de los
-    // rieles): la cuadrícula hereda el lenguaje visual de la casa.
-    { type: "Row", gap: 8, padding: { h: 16 }, children: [
-      { type: "Text", text: "Series de " + f.nombre, textEn: f.nombre + " series", style: "h3" },
-      { type: "Badge", text: String(mixtas.length) },
-    ] },
-    gridOf(mixtas.slice(0, 18), VACIO_SERIES),
+    // v0.7.0 — encabezado al estilo de video; la cuadrícula baja de 18
+    // a 12 tarjetas para pagar los nodos del Top 10 nuevo (dieta del
+    // tope de 600 del contrato, lección 0.4.89).
+    seccionHeader("Series de " + f.nombre, f.nombre + " series", mixtas.length),
+    gridOf(mixtas.slice(0, 12), VACIO_SERIES),
   ] : [];
   const catalogo = [
     { type: "Card", key: "catEntry", flush: true, onTap: { event: "openCatalog" },
@@ -8648,7 +8723,7 @@ async function homeTree() {
   // Kino abre su ventanita sobre el catálogo bloqueado (toque =
   // contexto legal) y la portada se recarga con sus series.
   const msAviso = msPopBloqueada ? [
-    { type: "Text", text: titPop, textEn: titPopEn, style: "h3", padding: 16 },
+    seccionHeader(titPop, titPopEn, 0),
     { type: "Card", key: "msRevision", flush: true, onTap: { event: "msRevision" },
       children: [
         { type: "Text", text: "Mangas.in tiene sus listas cerradas",
@@ -8743,16 +8818,43 @@ async function homeTree() {
       text: "Destacado de hoy en " + f.nombre,
       textEn: "Today's pick on " + f.nombre,
       buttons: [
-        { type: "ElevatedButton", labelText: "Ver serie", labelTextEn: "Open series",
+        // v0.7.0 — el botón habla de LEER (la adaptación manga del
+        // «Ver ahora» de Fylmo/MegaVideo; antes «Ver serie»).
+        { type: "ElevatedButton", labelText: "Leer ahora", labelTextEn: "Read now",
           onPressed: { event: "openSeries", arg: it.url } },
         { type: "TextButton", labelText: "Populares", labelTextEn: "Popular",
           onPressed: { event: "verMas", arg: "railPop" } },
       ],
     };
-    if (it.poster) hNodo.image = it.poster;
+    // v0.7.0 — el banner de la casa SOLO digiere http/https: si el
+    // muro ya decoró la portada como copia local (data:), viaja la
+    // ORIGINAL (posterOrig) con su presentación de Referer (headers,
+    // que heroCard acepta). Sin imagen http/https el hero se dibuja
+    // igual con su título y sus botones (el banner no muere).
+    const hImg = posterHttpDe(it);
+    if (hImg) {
+      hNodo.image = hImg;
+      const hHdrs = imgHeadersDeUrl(it.url);
+      if (hHdrs) hNodo.headers = hHdrs;
+    }
     hero = [hNodo];
     }
   }
+  // v0.7.0 «EL ESTILO DE VIDEO» — LA FIRMA: el «Top 10 de la semana»,
+  // de las populares de la fuente, con el número ENORME pintado sobre
+  // la portada (Fylmo lo trae verde, MegaVideo con borde: aquí viaja
+  // en el color primario del tema de la persona). Después del hero,
+  // como en las capturas. Su «Ver más» abre las populares enteras
+  // (railPop, el riel guardado de siempre: sin sección nueva en el
+  // almacén). Con menos de 3 no se dibuja (el riel honesto de siempre).
+  const topItems = populares.slice(0, 10);
+  const railTop = topItems.length >= 3 ? [
+    seccionHeader("Top 10 de la semana", "Top 10 of the week", topItems.length),
+    { type: "SingleChildScrollView", key: "railTop", direction: "horizontal", padding: 16,
+      children: [{ type: "Row", gap: 8,
+        children: topItems.map((it, i) => topCardDe(it, i + 1, "t-"))
+          .concat(populares.length >= 3 ? [verMasCard("railPop")] : []) }] },
+  ] : [];
   // v0.4.33 — orden de la portada: el hero, «Seguir leyendo» de
   // protagonista, el contenido de la fuente y al final el catálogo
   // (las fuentes viven en el selector de la barra desde la v0.4.34).
@@ -8760,6 +8862,7 @@ async function homeTree() {
   // el hero (el banner de «Destacado de hoy») y «Seguir leyendo».
   return { type: "SingleChildScrollView", key: "home", children: []
     .concat(hero)
+    .concat(railTop)
     .concat(railSigo)
     .concat(railHist)
     .concat(paraRail)
@@ -12728,25 +12831,29 @@ function paraTiItem(r, porque) {
 // demás. En la cuadrícula del Descubrir la celda ya la acota: ahí la
 // imagen es la «large» de AniList (la medium de la 0.4.56 salía
 // borrosa al estirarse), con la medium de respaldo.
-// v0.6.0 — «Para ti» viste la casa nativa: la sugerencia de AniList
-// viaja como KinoItem (id estable del contrato, portada https de
-// AniList sin muro, «por qué» como insignia nativa) y el toque sigue
-// mandando paraAbrir con el id de siempre. En el riel «large» (riel
-// protagonista), en la cuadrícula del Descubrir «medium».
+// v0.7.0 — «Para ti» viste el estilo de video de las capturas
+// (posterCard refundada: portada 2:3 con esquinas grandes, título y
+// el «por qué» como subtítulo gris — «de moda en AniList», el pariente
+// del «(2026)» de Fylmo). El toque sigue mandando paraAbrir con el id
+// de siempre; en el riel la portada lleva ancho de riel (tokens), en
+// la cuadrícula del Descubrir la celda la acota (la «large» de
+// AniList, con la medium de respaldo).
 function paraCard(it, rail) {
   const titulo = alTitulo(it);
-  const item = {
-    id: String(it.id).replace(/[^A-Za-z0-9._~-]/g, "").slice(0, 128) || "al-" + String(it.id),
-    ref: "al:" + String(it.id).slice(0, 64),
-    title: String(titulo || "").slice(0, 200),
-    kind: "series",
-  };
   const cover = rail ? (it.cover || "") : (it.coverG || it.cover || "");
-  if (String(cover).indexOf("https://") === 0 || String(cover).indexOf("http://") === 0)
-    item.poster = String(cover).slice(0, 2048);
-  if (it.porque) item.badges = [String(it.porque).slice(0, 20)];
-  return { type: "titleCard", key: "pt-" + it.id, item: item, size: rail ? "large" : "medium",
-    onTap: { event: "paraAbrir", arg: String(it.id) } };
+  const url = String(cover || "");
+  const img = {
+    type: "Image", url: url, aspect: "2:3", fit: "cover", focus: "top",
+    alt: titulo, altEn: titulo,
+    fallback: { type: "Icon", name: "list", color: "muted" },
+  };
+  if (rail) img.width = { compact: 160, expanded: 200 };
+  return { type: "Card", key: "pt-" + it.id, flush: true, borderRadius: "large",
+    onTap: { event: "paraAbrir", arg: String(it.id) },
+    children: [img, textoTitulo(titulo)]
+      .concat(it.porque ? [{ type: "Text", text: String(it.porque).slice(0, 40),
+        textEn: String(it.porque).slice(0, 40),
+        style: "caption", maxLines: 1, color: "muted", padding: { h: 8, bottom: 8 } }] : []) };
 }
 
 // El riel «Para ti» del Inicio: si ya hay sugerencias (caché de 12 h),
@@ -12756,13 +12863,8 @@ function paraTiRail() {
   const todos = (p && Array.isArray(p.items)) ? p.items : [];
   const items = todos.slice(0, 8);
   if (items.length >= 3) return [
-    // v0.5.13 — encabezado uniforme de la casa: título + Badge con el
-    // total de sugerencias, el mismo estilo de los rieles (Lo que sigo,
-    // Seguir leyendo, Populares…).
-    { type: "Row", gap: 8, padding: { h: 16 }, children: [
-      { type: "Text", text: "Para ti", textEn: "For you", style: "h3" },
-      { type: "Badge", text: String(todos.length) },
-    ] },
+    // v0.7.0 — encabezado al estilo de video (color primario + insignia).
+    seccionHeader("Para ti", "For you", todos.length),
     { type: "SingleChildScrollView", key: "railPara", direction: "horizontal", padding: 16,
       children: [{ type: "Row", gap: 8,
         children: items.map((it) => paraCard(it, true)).concat([
