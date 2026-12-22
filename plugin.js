@@ -14,6 +14,32 @@
 // You should have received a copy of the GNU General Public License
 // along with this program.  If not, see <https://www.gnu.org/licenses/>.
 
+// MangaTrack v0.6.0 «LA CASA NATIVA» — el rediseño del Inicio que pidió la
+// persona: que se vea como los plugins de VIDEO de Kino (su Bilibili, su
+// FlixTrack), «hermoso, interfaz bien detallada, no solo portadas
+// grandes». La clave hallada en el contrato: Kino dibuja ese look con
+// SUS nodos de casa — heroCard (que el Inicio ya usa) y la tarjeta
+// titleCard, «One Home poster card», la MISMA del Home de Kino, con su
+// sombra, sus esquinas y su tipografía (lección 0.4.63: el fondo fijo
+// de la 0.4.62 era de otra época; la persona la pide AHORA y el
+// contrato maduró). El rediseño, SIN PERDER NADA (mismas llaves,
+// eventos, secciones, orden y dieta): titleCardDe() viste TODAS las
+// tarjetas del Inicio — rieles de fuente (Populares/Recientes/
+// Actualizados), «Lo que sigo», «Seguir leyendo», «Para ti», el modo
+// 18+ (que hereda por railOf) y las cuadrículas (Series de X, Ver
+// más, catálogo). Con onTap propio la tarjeta manda NUESTRO evento de
+// siempre (openSeries/paraAbrir: sin onTap abriría la página de
+// título de Kino, go.title). Insignias nativas (badges del KinoItem):
+// NUEVO, «Cap. N», «+18» (y adult:true, apiVersion 6, por si el modo
+// se ve con el candado puesto). size por tokens de la casa: large
+// (rieles protagonistas), medium (fuente y cuadrículas). PORTADAS:
+// solo http/https viaja en el KinoItem (data: se rechaza, contrato) —
+// para las casas con muro (ManhwaWeb/Mangas.in) decoraMuros guarda la
+// ORIGINAL en posterOrig y la tarjeta la usa con su presentación
+// (headers + Referer, que titleCard acepta): sin copia local no hay
+// muro. heroCard, avisos, chips, scans y catálogo INTACTOS; posterCard
+// queda para las pantallas internas (detalle, listas, búsqueda) donde
+// la tarjeta propia ya probó su temple.
 // MangaTrack v0.5.0 — SALAS DE LECTURA Y EL WIDGET DEL INICIO. Dos
 // estrenos del contrato nuevo, pedidos por la persona: (1) EL WIDGET del
 // inicio de Kino (capability "homeWidget", apiVersion 35): Kino llama
@@ -1149,7 +1175,7 @@
 // eventos, mismas secciones y orden, dieta de nodos intacta (los
 // agregados son 4 nodos chicos).
 
-const VERSION = "0.5.13";
+const VERSION = "0.6.0";
 const BASE = "https://www.leercapitulo.co";   // base de los helpers de LeerCapitulo
 // Capítulos que se muestran a la vez en el detalle de una serie (una
 // "ventana"): el estado de una pantalla de Kino admite 64 KB y una
@@ -3961,7 +3987,10 @@ function decoraMuros(items) {
     if (!d || d.length > decoraRestante) return it;
     decoraRestante -= d.length;
     adornadas++;
-    return Object.assign({}, it, { poster: d });
+    // v0.6.0 — la tarjeta nativa (titleCard) solo digiere portadas
+    // http/https, nunca data: (contrato del KinoItem): la ORIGINAL
+    // viaja aquí para que titleCardDe la vista con su presentación.
+    return Object.assign({}, it, { poster: d, posterOrig: it.poster });
   });
   if (!adornadas && arr.length) log("decora: 0 portadas (sin copias o presupuesto " + Math.round(decoraRestante / 1000) + "k)");
   return out;
@@ -7832,12 +7861,59 @@ function posterCard(it, prefix, rail) {
   return card;
 }
 
+// v0.6.0 «LA CASA NATIVA» — la tarjeta del Inicio es la del Home de
+// Kino: titleCard, «One Home poster card», con su sombra, sus
+// esquinas y su tipografía (el look de los plugins de video). Con
+// onTap propio el toque manda NUESTRO evento de siempre (openSeries);
+// sin onTap abriría la página de título de Kino (go.title). Las
+// insignias van en el KinoItem (badges, máx 3 de 20): NUEVO de la
+// fila fresca, «Cap. N» del historial y «+18» (con adult:true, que
+// Kino esconde con el candado puesto, apiVersion 6). PORTADAS: solo
+// http/https (data: se rechaza): si el muro ya decoró la portada
+// (copia data:), se usa la ORIGINAL (posterOrig) con la presentación
+// de la casa (headers, que titleCard acepta); sin ORIGINAL no viaja
+// poster (el icono de la casa, jamás una tarjeta rota). id: idDeRef,
+// el hash estable del contrato (^…{1,128}$); size por TOKENS:
+// «large» rieles protagonistas, «medium» fuente y cuadrículas (la
+// lección 0.5.12: fuera de tokens, Kino descarta la imagen).
+function titleCardDe(it, prefix, size) {
+  const badges = [];
+  if (it.nuevo) badges.push("NUEVO");
+  if (it.label && String(it.label).slice(0, 20) !== "+18") badges.push(String(it.label).slice(0, 20));
+  // La insignia de edad al FINAL (NUEVO, Cap. N, +18: máx 3 del contrato).
+  if (it.label && String(it.label).slice(0, 20) === "+18") badges.push("+18");
+  const item = {
+    id: idDeRef(it.url),
+    ref: String(it.url || "").slice(0, 4096),
+    title: String(it.title || "").slice(0, 200),
+    kind: "series",
+  };
+  // Solo http/https en el KinoItem; data: (la copia del muro) NUNCA.
+  const poster = String(it.poster || "");
+  const posterOk = poster.indexOf("https://") === 0 || poster.indexOf("http://") === 0;
+  if (posterOk) item.poster = poster.slice(0, 2048);
+  else {
+    const orig = String(it.posterOrig || "");
+    if (orig.indexOf("https://") === 0 || orig.indexOf("http://") === 0) item.poster = orig.slice(0, 2048);
+  }
+  if (badges.length) item.badges = badges.slice(0, 3);
+  if (String(it.label || "").slice(0, 20) === "+18") item.adult = true;
+  const nodo = { type: "titleCard", key: serieKey(prefix, it.url), item: item };
+  if (size) nodo.size = size;
+  nodo.onTap = { event: "openSeries", arg: it.url };
+  const hdrs = imgHeadersDeUrl(it.url);
+  if (hdrs) nodo.headers = hdrs;
+  return nodo;
+}
+
 function gridOf(items, vacio) {
   if (!items || !items.length) return vacio;
   return {
     type: "ListView", key: "grid",
     columns: { compact: 3, medium: 4, expanded: 6 },
-    items: items.map((it) => posterCard(it, "c-")),
+    // v0.6.0 — la cuadrícula también viste la casa nativa (titleCard):
+    // mismo evento openSeries, mismo prefijo de llave «c-» de siempre.
+    items: items.map((it) => titleCardDe(it, "c-", "medium")),
   };
 }
 
@@ -7864,7 +7940,7 @@ function verMasCard(key) {
       ] }] };
 }
 
-function railOf(titulo, tituloEn, items, key, prefix) {
+function railOf(titulo, tituloEn, items, key, prefix, size) {
   if (!items || !items.length) return [];
   // v0.4.79 — el título del riel lleva su contador («· n»): las series
   // que el riel trajo, no las 12 que muestra la tira (dieta 0.4.89:
@@ -7879,7 +7955,11 @@ function railOf(titulo, tituloEn, items, key, prefix) {
     ] },
     { type: "SingleChildScrollView", key: key, direction: "horizontal", padding: 16,
       children: [{ type: "Row", gap: 8,
-        children: items.slice(0, 12).map((it) => posterCard(it, prefix, true))
+        // v0.6.0 — las tarjetas del riel son las del Home de Kino
+        // (titleCard, look de los plugins de video); mismo evento
+        // openSeries, mismas llaves, misma dieta de 12. size medium
+        // (token de la casa) cuando nadie pide otra.
+        children: items.slice(0, 12).map((it) => titleCardDe(it, prefix, size || "medium"))
           // v0.4.29 — con 3 series o más ya sale la tarjetita que abre
           // la sección entera (antes pedía 10 y las secciones chicas
           // de LeerCapitulo/LectorXd se quedaban sin su «Ver más»).
@@ -8514,7 +8594,7 @@ async function homeTree() {
     ] },
     { type: "SingleChildScrollView", key: "railHist", direction: "horizontal", padding: 16,
       children: [{ type: "Row", gap: 8,
-        children: hItems.map((it) => posterCard(it, "h-", true))
+        children: hItems.map((it) => titleCardDe(it, "h-", "large"))
           // v0.4.27 — el riel enseña 12 (15 antes de la dieta 0.4.89);
           // «Ver más» abre el historial
           // entero (hasta 100 series) en cuadrícula.
@@ -8540,7 +8620,7 @@ async function homeTree() {
     ] },
     { type: "SingleChildScrollView", key: "railSigo", direction: "horizontal", padding: 16,
       children: [{ type: "Row", gap: 8,
-        children: sigoItems.map((it) => posterCard(it, "s-", true))
+        children: sigoItems.map((it) => titleCardDe(it, "s-", "large"))
           .concat(sigoTodos.length >= 3 ? [verMasCard("railSigo")] : []) }] },
   ] : [];
   const gridSeries = mixtas.length ? [
@@ -12648,26 +12728,25 @@ function paraTiItem(r, porque) {
 // demás. En la cuadrícula del Descubrir la celda ya la acota: ahí la
 // imagen es la «large» de AniList (la medium de la 0.4.56 salía
 // borrosa al estirarse), con la medium de respaldo.
+// v0.6.0 — «Para ti» viste la casa nativa: la sugerencia de AniList
+// viaja como KinoItem (id estable del contrato, portada https de
+// AniList sin muro, «por qué» como insignia nativa) y el toque sigue
+// mandando paraAbrir con el id de siempre. En el riel «large» (riel
+// protagonista), en la cuadrícula del Descubrir «medium».
 function paraCard(it, rail) {
   const titulo = alTitulo(it);
-  const img = { type: "Image",
-    // v0.4.80 — a sangre, como TODAS las portadas de tarjeta: recorta
-    // y llena su caja de 2:3 (la captura del teléfono mostró «Para ti»
-    // con el prado vacío que la 0.4.79 no alcanzó aquí).
-    url: (rail ? (it.cover || "") : (it.coverG || it.cover || "")),
-    aspect: "2:3", fit: "cover", focus: "top", alt: titulo, altEn: titulo,
-    fallback: { type: "Column", padding: 16, crossAxisAlignment: "center",
-      children: [{ type: "Icon", name: "list", color: "muted" }] } };
-  if (rail) img.width = { compact: 160, expanded: 200 }; // v0.5.13 — Opción B: portada protagonista con tokens VÁLIDOS de la escala de Kino (160 teléfono, 200 TV/escritorio); el 148 de la 0.5.11 no era token y Kino descartaba la imagen entera (lección 0.5.12)
-  // v0.4.83 — LA TARJETA JUSTA aquí también: título UN Text maxLines 2 y
-  // el «por qué» a una línea; el maxWidth de la 0.4.82 sale.
-  const card = { type: "Card", key: "pt-" + it.id, flush: true,
-    onTap: { event: "paraAbrir", arg: String(it.id) },
-    children: [img].concat([textoTitulo(titulo)])
-      .concat(it.porque ? [{ type: "Text", text: it.porque, textEn: it.porque,
-        style: "caption", maxLines: 1, color: "muted", padding: 8 }] : []),
+  const item = {
+    id: String(it.id).replace(/[^A-Za-z0-9._~-]/g, "").slice(0, 128) || "al-" + String(it.id),
+    ref: "al:" + String(it.id).slice(0, 64),
+    title: String(titulo || "").slice(0, 200),
+    kind: "series",
   };
-  return card;
+  const cover = rail ? (it.cover || "") : (it.coverG || it.cover || "");
+  if (String(cover).indexOf("https://") === 0 || String(cover).indexOf("http://") === 0)
+    item.poster = String(cover).slice(0, 2048);
+  if (it.porque) item.badges = [String(it.porque).slice(0, 20)];
+  return { type: "titleCard", key: "pt-" + it.id, item: item, size: rail ? "large" : "medium",
+    onTap: { event: "paraAbrir", arg: String(it.id) } };
 }
 
 // El riel «Para ti» del Inicio: si ya hay sugerencias (caché de 12 h),
