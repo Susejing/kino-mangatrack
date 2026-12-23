@@ -1,7 +1,7 @@
 {
   "id": "mangatrack",
   "name": "MangaTrack",
-  "version": "0.8.2",
+  "version": "0.8.3",
   "categories": [
     "manga"
   ],
@@ -172,6 +172,26 @@
   ],
   "signature": {
     "authorKey": "be399eb52081ebfee672d8dc768ee2ddb3c141a0fd55f8238c8c2290add57e7a",
-    "value": "87907bd55d5c8caccff1ad8120f70b999a01f1e73e1960a73f73179ff851e09542e6d16ab54717a259044aac0880957ee8c9bc81831c101f5478615dff243201"
+    "value": "158182227d6600480581c396aa2b8acf4ecb69d81953e1df0a90f46a12ff25f52d8b2b3f834072f0ead7801233605f93d4fcc98dbe612a1105f4cc835776c105"
+  },
+  "provides": {
+    "mangas": {
+      "summary": "Populares de MangaTrack para los demás plugins de Susejing: el riel «Populares» del Inicio (o MangaDex por seguidores si aún no hay riel). Nunca toca la sección 18+.",
+      "types": {
+        "MangaPopular": {
+          "title": "string",
+          "fuente": "string",
+          "ref": "string?"
+        }
+      },
+      "calls": {
+        "populares": {
+          "in": {
+            "max": "number?"
+          },
+          "out": "MangaPopular[]"
+        }
+      }
+    }
   }
 }

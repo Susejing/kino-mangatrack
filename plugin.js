@@ -1232,7 +1232,7 @@
 // para contenido fijo abajo). navItemsDe queda definido sin usos: es
 // el camino de reversión a la barra nativa.
 
-const VERSION = "0.8.2";
+const VERSION = "0.8.3";
 const BASE = "https://www.leercapitulo.co";   // base de los helpers de LeerCapitulo
 // Capítulos que se muestran a la vez en el detalle de una serie (una
 // "ventana"): el estado de una pantalla de Kino admite 64 KB y una
@@ -5219,6 +5219,48 @@ async function vigiaUnUrl(url) {
 // "vigia" del almacén y la campana. Nada de módulos ni pantallas: si el
 // turno lo corta Kino (20 s), el siguiente turno retoma la rotación.
 // ------------------------------------------------ v0.5.0 — WIDGET Y SALAS
+
+// ---------- Puerta de protocolo «mangas» (llamada «populares») · v0.8.3 ----------
+// SusejingIA (y cualquier plugin de la casa que la consuma) puede pedirle a
+// MangaTrack sus mangas populares DE VERDAD: primero el riel «Populares»
+// que el Inicio ya guardó (sin red, tal cual lo pinta el plugin, con la
+// fuente activa de la persona), y si aún no hay riel (Inicio sin abrir),
+// la lista de MangaDex por seguidores (español, contenido seguro). La
+// sección 18+ queda fuera: sus rieles viven en claves propias que aquí
+// no se leen. Sin inventar: si no hay nada, se devuelve vacío y quien
+// llama decide su propio respaldo.
+export async function proto_mangas_populares(arg) {
+  await null;
+  const a = arg || {};
+  const max = Math.max(3, Math.min(12, Math.floor(Number(a.max) || 6)));
+  let items = [];
+  let fuente = "";
+  try {
+    const r = getJsonCache("riel:railPop", null);
+    if (r && Array.isArray(r.items) && r.items.length) {
+      items = r.items;
+      fuente = (fuentePorId(String(r.f || "")) || {}).nombre || "";
+      log("puerta populares: riel del inicio (" + fuente + "): " + items.length);
+    }
+  } catch (e) { log("puerta populares: riel ilegible: " + ((e && e.message) || e)); }
+  if (!items.length) {
+    try {
+      items = await mdCards(await mdJson(mdQuery("order[followedCount]=desc", 0, 20)), 20);
+      fuente = "MangaDex";
+      log("puerta populares: mangadex directo: " + items.length);
+    } catch (e) { log("puerta populares: mangadex falló: " + ((e && e.message) || e)); }
+  }
+  const out = [];
+  const vistos = {};
+  for (let i = 0; i < items.length && out.length < max; i++) {
+    const t = String(items[i] && items[i].title || "").trim();
+    if (!t || vistos[t]) continue;
+    vistos[t] = 1;
+    out.push({ title: t, fuente: fuente, ref: items[i].url || undefined });
+  }
+  log("puerta populares: entregando " + out.length + " de " + fuente);
+  return out;
+}
 
 // ---------- El widget del inicio de Kino (capability "homeWidget", 35) ----------
 // Kino lo llama en segundo plano (20 s, sin "No responde"): cada 2 horas,
