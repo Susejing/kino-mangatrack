@@ -1223,7 +1223,16 @@
 // boletera (movie) en Inicio y la INSIGNIA EN VIVO de la Estantería
 // (cuántas series guardadas hay hoy).
 
-const VERSION = "0.8.1";
+// MangaTrack v0.8.2 «LA BARRA GEMELA» — la barra de abajo al estilo de
+// la de arriba: la NavigationBar nativa de Kino (que el contrato no
+// deja pintar) se RETIRA y el plugin dibuja la suya: verde del color
+// primario del tema, la pestaña activa como PÍLDORA RELLENA y la
+// insignia roja de favoritos en la Estantería. El cuerpo de cada
+// pestaña viaja en un Scroll flex:1 (la forma oficial del contrato
+// para contenido fijo abajo). navItemsDe queda definido sin usos: es
+// el camino de reversión a la barra nativa.
+
+const VERSION = "0.8.2";
 const BASE = "https://www.leercapitulo.co";   // base de los helpers de LeerCapitulo
 // Capítulos que se muestran a la vez en el detalle de una serie (una
 // "ventana"): el estado de una pantalla de Kino admite 64 KB y una
@@ -10309,6 +10318,62 @@ function navItemsDe() {
   return items;
 }
 
+// v0.8.2 «LA BARRA GEMELA» — la barra de abajo dibujada por el plugin,
+// al estilo de la de arriba: el fondo del color primario del tema (el
+// texto y los iconos se leen solos en el color legible del rol, regla
+// de las propiedades de caja), la pestaña ACTIVA como píldora rellena
+// de onPrimary (igual que la píldora 18+ encendida) y la insignia de
+// favoritos en ROJO (el numerito de notificación). Toca una pestaña y
+// cambia igual que siempre (evento mtTab).
+function tabCasa(key, icono, label, labelEn, activa, conteo) {
+  const hijos = [
+    { type: "Icon", key: "nav" + key + "Ico", name: icono },
+    { type: "Text", key: "nav" + key + "Txt", text: label, textEn: labelEn,
+      style: "caption", textAlign: "center" }
+  ];
+  if (conteo > 0) hijos.push({ type: "Badge", key: "nav" + key + "Bdg",
+    text: String(conteo).slice(0, 12), color: "error" });
+  const tabNode = { type: "Column", key: "nav" + key, gap: 4,
+    crossAxisAlignment: "center", padding: { x: 16, y: 4 },
+    borderRadius: "full",
+    onTap: { event: "mtTab", arg: key },
+    children: hijos };
+  if (activa) tabNode.background = "onPrimary";
+  return tabNode;
+}
+
+function barraCasaDe(tab, insBottom) {
+  let nFavs = 0;
+  try { nFavs = favs().length; } catch (e) { log("insignia favs: " + ((e && e.message) || e)); }
+  return { type: "Row", key: "navCasa", background: "primary",
+    padding: { x: 8, y: 8, bottom: insBottom || 0 }, gap: 4,
+    mainAxisAlignment: "spaceAround", crossAxisAlignment: "center",
+    children: [
+      tabCasa("inicio", "movie", "Inicio", "Home", tab === "inicio", 0),
+      tabCasa("estanteria", "bookmark", "Estantería", "Shelf", tab === "estanteria", nFavs),
+      tabCasa("rankings", "star", "Rankings", "Rankings", tab === "rankings", 0),
+      tabCasa("yo", "person", "Mi espacio", "My space", tab === "yo", 0)
+    ] };
+}
+
+// v0.8.2 — el cuerpo de cada pestaña, listo para la columna de la casa:
+// si su raíz ya es un desplazamiento, se le da el flex:1 que pide el
+// contrato para el contenido sobre una parte fija; cualquier otra raíz
+// (los avisos de error, las pantallas de carga) viaja ENVUELTA en un
+// Scroll flex:1 para que la columna nunca se corte (una Column raíz
+// más alta que la ventana se corta, no se desplaza: regla del
+// contrato).
+function cuerpoFlexDe(b) {
+  if (!b || typeof b !== "object") {
+    return { type: "SingleChildScrollView", key: "cuerpoCasa", flex: 1, children: [] };
+  }
+  if (b.type === "SingleChildScrollView") {
+    if (b.flex === undefined) b.flex = 1;
+    return b;
+  }
+  return { type: "SingleChildScrollView", key: "cuerpoCasa", flex: 1, children: [b] };
+}
+
 export async function screen(ev) {
   const state = (ev && ev.state) || {};
   const route = (ev && ev.route) || { name: "home" };
@@ -10386,6 +10451,10 @@ export async function screen(ev) {
         "No se pudo cargar el Inicio de " + fuenteActiva().nombre + ".");
     }
   }
+  // v0.8.2 — la barra gemela vive en el cuerpo, pegada abajo: con
+  // insets del sistema (Kino 0.9.94+) se aparta del borde que el
+  // teléfono le robó; sin ellos, cero.
+  const insBottom = (ev && ev.insets && typeof ev.insets.bottom === "number") ? ev.insets.bottom : 0;
   const casa = {
     type: "Scaffold",
     // v0.4.34 — el selector de fuentes de las apps de lectura: el
@@ -10410,13 +10479,14 @@ export async function screen(ev) {
         { type: "IconButton", icon: "search", key: "goSearch",
           labelText: "Buscar", labelTextEn: "Search", onPressed: { event: "goSearch" } },
       ] },
-    body: body,
-    // v0.4.119 — la barra de abajo: cuatro pestañas, el modelo de la casa.
-    bottomNavigationBar: { type: "NavigationBar",
-      items: navItemsDe(),
-      
-      value: tab,
-      onChanged: "mtTab" },
+    // v0.8.2 «LA BARRA GEMELA» — el cuerpo es una columna: el contenido
+    // de la pestaña en un Scroll flex:1 (que conserva su lugar por su
+    // key, como siempre) y la barra de abajo DIBUJADA por el plugin,
+    // gemela de la de arriba (verde primario, pestaña activa como
+    // píldora rellena). La NavigationBar nativa se retiró: el contrato
+    // no deja pintarla y la persona pidió la casa entera de película.
+    body: { type: "Column", key: "casaCuerpo", crossAxisAlignment: "stretch",
+      children: [cuerpoFlexDe(body), barraCasaDe(tab, insBottom)] },
   };
   // v0.4.120 — el corazón flotante SE RETIRA: todo lo del corazón vive
   // en la Estantería (favoritos + colecciones, pedido del teléfono).
@@ -10548,7 +10618,10 @@ export async function screenEvent(ev) {
     if (name === "favsOpen") return { route: { push: "favs" } };
     // v0.4.119 — la barra de abajo: Inicio | Estantería | Rankings | Mi espacio.
     if (name === "mtTab") {
-      const nuevo = (ev.value === "estanteria" || ev.value === "rankings" || ev.value === "yo") ? String(ev.value) : "inicio";
+      // v0.8.2 — la barra gemela manda la pestaña como arg del tap; la
+      // nativa la mandaba como value. Las dos viven.
+      const vTab = String(ev.value || ev.arg || "");
+      const nuevo = (vTab === "estanteria" || vTab === "rankings" || vTab === "yo") ? vTab : "inicio";
       if (nuevo === "rankings" && !Array.isArray(state.rankDatos) && !state.rankError) {
         return await rankCargar(state, "POPULARITY_DESC", 1, [], state.rankQ || "", state.rankGenero || "");
       }
