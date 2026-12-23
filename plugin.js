@@ -1232,7 +1232,7 @@
 // para contenido fijo abajo). navItemsDe queda definido sin usos: es
 // el camino de reversión a la barra nativa.
 
-const VERSION = "0.8.3";
+const VERSION = "0.8.4";
 const BASE = "https://www.leercapitulo.co";   // base de los helpers de LeerCapitulo
 // Capítulos que se muestran a la vez en el detalle de una serie (una
 // "ventana"): el estado de una pantalla de Kino admite 64 KB y una
