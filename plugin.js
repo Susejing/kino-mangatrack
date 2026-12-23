@@ -1205,7 +1205,17 @@
 // eventos, mismas secciones y orden, dieta de nodos intacta (los
 // agregados son 4 nodos chicos).
 
-const VERSION = "0.7.0";
+// MangaTrack v0.8.0 «LA CASA DE PELÍCULA» — la interfaz COMPLETA al
+// estilo de los plugins de video de la persona (Fylmo, TeleLatino,
+// MegaVideo), no solo las portadas: (1) hero de PELÍCULA a todo el
+// ancho (heroFullDe) con el título montado sobre la imagen y sus dos
+// botones; (2) los chips de géneros suben recién bajado del hero con
+// la puerta «Adultos +18»; (3) orden de película (Top 10 tras los
+// chips, servicio al final); (4) «Ver más» en cada encabezado; (5)
+// las pantallas internas visten lo mismo; (6) los rieles de
+// actualizados ahora en cuadrícula de 3 («recién agregadas»).
+
+const VERSION = "0.8.0";
 const BASE = "https://www.leercapitulo.co";   // base de los helpers de LeerCapitulo
 // Capítulos que se muestran a la vez en el detalle de una serie (una
 // "ventana"): el estado de una pantalla de Kino admite 64 KB y una
@@ -7882,7 +7892,7 @@ function posterCard(it, prefix, rail) {
     onTap: { event: "openSeries", arg: it.url },
     children: [img, textoTitulo(it.title)]
       .concat(it.label ? [{ type: "Text", text: it.label, textEn: it.label,
-        style: "caption", maxLines: 1, color: "muted", padding: { h: 8, bottom: 8 } }] : []),
+        style: "caption", maxLines: 1, color: "muted", padding: { x: 8, bottom: 8 } }] : []),
   };
   if (it.nuevo) card.badge = { text: "NUEVO", textEn: "NEW" }; // esquina de la Card (Task 15)
   return card;
@@ -7892,11 +7902,17 @@ function posterCard(it, prefix, rail) {
 // COLOR PRIMARIO del tema, bold (el verde de los títulos de Fylmo en
 // las capturas de la persona), con su insignia de contador de siempre
 // («Lo que sigo 500», el pedido de la 0.5.11, intacto).
-function seccionHeader(titulo, tituloEn, n) {
+function seccionHeader(titulo, tituloEn, n, verMasKey, verMasEvento) {
   const row = [{ type: "Text", text: String(titulo || ""), textEn: String(tituloEn || titulo || ""),
     style: "h3", bold: true, color: "primary" }];
   if (n) row.push({ type: "Badge", text: String(n) });
-  return { type: "Row", gap: 8, padding: { h: 16 }, children: row };
+  // v0.8.0 — el «Ver más» SUBE al encabezado (la flecha a la derecha
+  // de los plugins de video): Spacer empuja el botón al borde y el
+  // evento es el de siempre (verMas con la llave del riel).
+  if (verMasKey) row.push({ type: "Spacer" },
+    { type: "TextButton", labelText: "Ver más", labelTextEn: "See more",
+      onPressed: { event: verMasEvento || "verMas", arg: verMasKey } });
+  return { type: "Row", gap: 8, padding: { x: 16 }, children: row };
 }
 
 // v0.7.0 — la portada http/https de una tarjeta (para los banners de
@@ -7908,6 +7924,56 @@ function posterHttpDe(it) {
   const o = String((it && it.posterOrig) || "");
   if (o.indexOf("https://") === 0 || o.indexOf("http://") === 0) return o;
   return "";
+}
+
+// v0.8.0 «LA CASA DE PELÍCULA» — el hero DE PELÍCULA a todo el ancho,
+// el banner de Fylmo/MegaVideo adaptado a mangas: la portada 16:9 a
+// sangre de borde a borde (Card flush SIN esquinas), el título h2
+// bold MONTADO SOBRE la imagen (onPrimary, positioned) y, abajo, la
+// fila de DOS botones («Leer ahora» + el segundo que llame quien la
+// use). Sin imagen http/https devuelve null: el Inicio cae al
+// heroCard de la casa de siempre (el hero jamás muere).
+function heroFullDe(it, subtitulo, subtituloEn, b2Texto, b2TextoEn, b2Evento, b2Arg) {
+  const img = posterHttpDe(it);
+  if (!img) return null;
+  const hNodo = {
+    type: "Card", key: "heroFull", flush: true, borderRadius: "none",
+    onTap: { event: "openSeries", arg: it.url },
+    children: [
+      { type: "Stack", children: [
+        { type: "Image", url: img, aspect: "16:9", fit: "cover", focus: "top",
+          alt: String(it.title).slice(0, 60), altEn: String(it.title).slice(0, 60),
+          fallback: { type: "Icon", name: "list", color: "muted" } },
+        { type: "Text", text: String(it.title).slice(0, 60), textEn: String(it.title).slice(0, 60),
+          style: "h2", bold: true, color: "onPrimary",
+          positioned: { left: 16, top: 16, right: 16 } },
+        { type: "Text", text: subtitulo, textEn: subtituloEn,
+          style: "caption", color: "onPrimary", maxLines: 2,
+          positioned: { left: 16, top: 84, right: 16 } },
+        { type: "Row", gap: 8, positioned: { left: 16, bottom: 16 }, children: [
+          { type: "ElevatedButton", labelText: "Leer ahora", labelTextEn: "Read now",
+            onPressed: { event: "openSeries", arg: it.url } },
+          { type: "TextButton", labelText: b2Texto, labelTextEn: b2TextoEn,
+            onPressed: { event: b2Evento } },
+        ] },
+      ] },
+    ],
+  };
+  if (b2Arg) hNodo.children[0].children[3].children[1].onPressed.arg = b2Arg;
+  const hdrs = imgHeadersDeUrl(it.url);
+  if (hdrs) hNodo.children[0].children[0].headers = hdrs;
+  return hNodo;
+}
+
+// v0.8.0 — la fila de puertas junto a los chips: el «Adultos +18» de
+// MegaVideo (el chip rosa de sus capturas), recién bajado del hero,
+// abre el selector 18+ de la barra de siempre.
+function chipsPuertas() {
+  return [{ type: "Row", key: "chipsPuertas", padding: { x: 16 }, children: [
+    { type: "TextButton", key: "btnAdultos18",
+      labelText: "Adultos +18", labelTextEn: "Adults 18+",
+      onPressed: { event: "fuente18Open" } },
+  ] }];
 }
 
 // v0.7.0 «EL ESTILO DE VIDEO» — LA FIRMA DE LOS PLUGINS DE VIDEO: la
@@ -8027,7 +8093,7 @@ function railOf(titulo, tituloEn, items, key, prefix, size) {
   return [
     // v0.7.0 — encabezado de sección al estilo de video (título en el
     // color primario del tema + insignia con el contador de siempre).
-    seccionHeader(titulo, tituloEn, items.length),
+    seccionHeader(titulo, tituloEn, items.length, items.length >= 3 ? key : null),
     { type: "SingleChildScrollView", key: key, direction: "horizontal", padding: 16,
       children: [{ type: "Row", gap: 8,
         // v0.7.0 — las tarjetas del riel son las del estilo de video
@@ -8038,7 +8104,7 @@ function railOf(titulo, tituloEn, items, key, prefix, size) {
           // v0.4.29 — con 3 series o más ya sale la tarjetita que abre
           // la sección entera (antes pedía 10 y las secciones chicas
           // de LeerCapitulo/LectorXd se quedaban sin su «Ver más»).
-          .concat(items.length >= 3 ? [verMasCard(key)] : []) }] },
+          }] },
   ];
 }
 
@@ -8061,7 +8127,7 @@ function fuentesTree() {
   const f = fuenteActiva();
   const items = [
     { type: "Text", text: "Elige tu fuente de lectura", textEn: "Pick your reading source",
-      style: "caption", color: "muted", padding: { h: 16, v: 8 } },
+      style: "caption", color: "muted", padding: { x: 16, y: 8 } },
   ].concat(FUENTES.map(function (x) {
     const activa = x.id === f.id;
     const t = {
@@ -8176,6 +8242,15 @@ async function home18Tree() {
     const dia18 = Math.floor(Date.now() / 86400000);
     const it18 = populares[dia18 % populares.length];
     if (it18 && it18.title && it18.url) {
+      // v0.8.0 — el hero de película también en el modo 18+ (mismo
+      // banner; su segundo botón abre la búsqueda de siempre).
+      const hFull18 = heroFullDe(it18,
+        "Destacado de hoy en " + f18.nombre + " (18+)",
+        "Today's pick on " + f18.nombre + " (18+)",
+        "Buscar", "Search", "goSearch", "");
+      if (hFull18) {
+        hero18 = [hFull18];
+      } else {
       const hNodo18 = {
         type: "heroCard",
         title: String(it18.title).slice(0, 60),
@@ -8200,6 +8275,7 @@ async function home18Tree() {
         if (hHdrs18) hNodo18.headers = hHdrs18;
       }
       hero18 = [hNodo18];
+      }
     }
   }
   if (!populares.length && !recientes.length && !caida) {
@@ -8239,7 +8315,7 @@ function fuentes18Tree() {
       leading: { type: "Icon", name: "arrow_back", color: "muted" },
       onTap: { event: "fuente18Salir" } },
     { type: "Text", text: "Fuentes 18+ (contenido adulto)", textEn: "18+ sources (adult content)",
-      style: "caption", color: "muted", padding: { h: 16, v: 8 } },
+      style: "caption", color: "muted", padding: { x: 16, y: 8 } },
   ].concat(FUENTES18.map(function (x) {
     const activa = on18 && x.id === f18.id;
     const t = {
@@ -8671,7 +8747,7 @@ async function homeTree() {
   const hItems = hTodos.slice(0, 12);
   const railHist = hItems.length ? [
     // v0.7.0 — encabezado al estilo de video (color primario + insignia).
-    seccionHeader("Seguir leyendo", "Keep reading", hTodos.length),
+    seccionHeader("Seguir leyendo", "Keep reading", hTodos.length, hTodos.length >= 3 ? "railHist" : null),
     { type: "SingleChildScrollView", key: "railHist", direction: "horizontal", padding: 16,
       children: [{ type: "Row", gap: 8,
         children: hItems.map((it) => posterCard(it, "h-", true))
@@ -8679,7 +8755,7 @@ async function homeTree() {
           // «Ver más» abre el historial
           // entero (hasta 100 series) en cuadrícula.
           // v0.4.29 — mismo umbral bajo que los demás rieles.
-          .concat(hTodos.length >= 3 ? [verMasCard("railHist")] : []) }] },
+          }] },
   ] : [];
   // v0.4.34 — el riel de fuentes se retira del Inicio: su lista
   // vive ahora en el selector de la barra (fuenteBtn → pantalla
@@ -8694,11 +8770,11 @@ async function homeTree() {
   // torno); el lote completo va al riel «railSigo» para su «Ver más».
   const sigoItems = sigoMezcla(sigoTodos, 12);
   const railSigo = sigoItems.length ? [
-    seccionHeader("Lo que sigo", "Following", sigoTodos.length),
+    seccionHeader("Lo que sigo", "Following", sigoTodos.length, sigoTodos.length >= 3 ? "railSigo" : null),
     { type: "SingleChildScrollView", key: "railSigo", direction: "horizontal", padding: 16,
       children: [{ type: "Row", gap: 8,
         children: sigoItems.map((it) => posterCard(it, "s-", true))
-          .concat(sigoTodos.length >= 3 ? [verMasCard("railSigo")] : []) }] },
+          }] },
   ] : [];
   const gridSeries = mixtas.length ? [
     // v0.7.0 — encabezado al estilo de video; la cuadrícula baja de 18
@@ -8737,6 +8813,11 @@ async function homeTree() {
   // v0.4.55 — el riel «Para ti» se dibuja también cuando la fuente
   // no trajo nada: la puerta del descubrimiento siempre visible.
   const paraRail = paraTiRail();
+  // v0.8.0 «LA CASA DE PELÍCULA» — LOS CHIPS SUBEN: los géneros recién
+  // bajado del hero (como en Fylmo/MegaVideo) con su puerta «Adultos
+  // +18» al lado (el chip rosa de MegaVideo). Solo donde la fuente
+  // tiene lista propia; honesto, sin tira vacía.
+  const chipsArriba = chipsGenero(f).concat(chipsPuertas());
   // v0.4.72 — el aviso de la fuente caída: su sección con tarjeta
   // honesta arriba de las populares (que ahora estarían vacías).
   const avisoFuente = fuenteCaida ? [
@@ -8811,6 +8892,15 @@ async function homeTree() {
     const dia = Math.floor(Date.now() / 86400000);
     const it = populares[dia % populares.length];
     if (it && it.title && it.url) {
+    // v0.8.0 «LA CASA DE PELÍCULA» — el hero de película primero: la
+    // portada 16:9 a sangre con el título montado sobre la imagen y
+    // sus dos botones («Leer ahora» + «Populares»). Sin imagen
+    // http/https cae al heroCard de la casa (el hero jamás muere).
+    const hFull = heroFullDe(it, "Destacado de hoy en " + f.nombre,
+      "Today's pick on " + f.nombre, "Populares", "Popular", "verMas", "railPop");
+    if (hFull) {
+      hero = [hFull];
+    } else {
     const hNodo = {
       type: "heroCard",
       title: String(it.title).slice(0, 60),
@@ -8839,6 +8929,7 @@ async function homeTree() {
     }
     hero = [hNodo];
     }
+    }
   }
   // v0.7.0 «EL ESTILO DE VIDEO» — LA FIRMA: el «Top 10 de la semana»,
   // de las populares de la fuente, con el número ENORME pintado sobre
@@ -8849,31 +8940,45 @@ async function homeTree() {
   // almacén). Con menos de 3 no se dibuja (el riel honesto de siempre).
   const topItems = populares.slice(0, 10);
   const railTop = topItems.length >= 3 ? [
-    seccionHeader("Top 10 de la semana", "Top 10 of the week", topItems.length),
+    seccionHeader("Top 10 de la semana", "Top 10 of the week", topItems.length, "railPop"),
     { type: "SingleChildScrollView", key: "railTop", direction: "horizontal", padding: 16,
       children: [{ type: "Row", gap: 8,
         children: topItems.map((it, i) => topCardDe(it, i + 1, "t-"))
-          .concat(populares.length >= 3 ? [verMasCard("railPop")] : []) }] },
+          }] },
+  ] : [];
+  // v0.8.0 — los actualizados dejan el riel y viven en CUADRÍCULA de 3
+  // (la de «recién agregadas» de las capturas), con su «Ver más» en el
+  // encabezado hacia el riel de siempre (que ya quedó en el almacén).
+  // Aquí, ya pasadas por decoraMuros: las portadas de las casas con
+  // muro viajan como copias locales convertidas, como en los rieles.
+  const gridUpd = actualizados.length ? [
+    seccionHeader(titUpd, titUpdEn, actualizados.length, actualizados.length >= 3 ? "railUpd" : null),
+    { type: "ListView", key: "gridUpd",
+      columns: { compact: 3, medium: 4, expanded: 6 },
+      items: actualizados.slice(0, 12).map((it) => posterCard(it, "u-", false)) },
   ] : [];
   // v0.4.33 — orden de la portada: el hero, «Seguir leyendo» de
   // protagonista, el contenido de la fuente y al final el catálogo
   // (las fuentes viven en el selector de la barra desde la v0.4.34).
   // v0.4.87 — «Lo que sigo» se mete como PRIMERA fila de series, entre
   // el hero (el banner de «Destacado de hoy») y «Seguir leyendo».
+  // v0.8.0 «LA CASA DE PELÍCULA» — ORDEN DE PELÍCULA: hero, la alerta
+  // de la fuente caída arriba de todo lo demás (que no la tape el
+  // contenido), los chips recién bajado del hero, el Top 10 y las
+  // filas de la persona; el SERVICIO (aviso de Mangas.in, scans,
+  // catálogo) al FINAL, como pidió la persona.
   return { type: "SingleChildScrollView", key: "home", children: []
     .concat(hero)
+    .concat(avisoFuente)
+    .concat(chipsArriba)
     .concat(railTop)
     .concat(railSigo)
     .concat(railHist)
     .concat(paraRail)
-    .concat(avisoFuente)
-    .concat(msAviso)
-    // v0.4.79 — los chips de género arriba del contenido de la fuente
-    // (solo donde la fuente tiene lista propia; honesto, sin tira vacía).
-    .concat(chipsGenero(f))
     .concat(railOf(titPop, titPopEn, populares, "railPop", "p-"))
     .concat(railOf(titRec, titRecEn, recVista, "railRec", "r-"))
-    .concat(railOf(titUpd, titUpdEn, actualizados, "railUpd", "u-"))
+    .concat(gridUpd)
+    .concat(msAviso)
     .concat(seccionScans)
     .concat(gridSeries)
     .concat(catalogo) };
@@ -8931,7 +9036,7 @@ function detailTree(state) {
     type: "Row", gap: 16, padding: 16, crossAxisAlignment: "start", stackOnNarrow: true,
     children: [
       cover,
-      { type: "Column", gap: 6, flex: 2, crossAxisAlignment: "start", children: [
+      { type: "Column", gap: 8, flex: 2, crossAxisAlignment: "start", children: [
         { type: "Text", text: meta.title || d.url, style: "h2" },
         { type: "Text", text: chapters.length + " capítulos",
           textEn: chapters.length + " chapters", color: "muted", style: "caption" },
@@ -8992,11 +9097,11 @@ function detailTree(state) {
   const totalTxt = capsTotal > chapters.length
     ? "Capítulos " + (capStart + 1) + "–" + (capStart + chapters.length) + " de " + capsTotal
     : chapters.length + " capítulos";
-  items.push({ type: "Text", text: totalTxt,
-    textEn: chapters.length + " chapters", style: "h3", padding: 16 });
+  // v0.8.0 — el encabezado de la lista de capítulos al estilo de video.
+  items.push(seccionHeader(totalTxt, chapters.length + " chapters", capsTotal));
   // Fila de ventanas: en series largas la lista se pasea de VENTANA_CAPS
   // en VENTANA_CAPS con estos dos botones (arriba y abajo de la lista).
-  const navFila = (pref) => ({ type: "Row", key: pref + "nav", gap: 8, wrap: true, padding: { h: 16 }, children: [
+  const navFila = (pref) => ({ type: "Row", key: pref + "nav", gap: 8, wrap: true, padding: { x: 16 }, children: [
     capStart > 0
       ? { type: "ElevatedButton", key: pref + "navPrev", icon: "arrow_upward",
           labelText: "Capítulos más recientes", labelTextEn: "Newer chapters",
@@ -9031,7 +9136,7 @@ function detailTree(state) {
       const relC = getJson("rel:" + d.url, null);
       const rel = relC && Array.isArray(relC.items) ? relC.items : [];
       if (rel.length) {
-        items.push({ type: "Text", text: "Relacionados", textEn: "Related", style: "h3", padding: 16 });
+        items.push(seccionHeader("Relacionados", "Related", rel.length));
         items.push({ type: "SingleChildScrollView", key: "relRail", direction: "horizontal", padding: 16,
           children: [{ type: "Row", gap: 8,
             children: rel.map((it, i) => relCard(it, i)) }] });
@@ -9041,7 +9146,7 @@ function detailTree(state) {
       const autC = getJson("autor:" + d.url, null);
       const aut = autC && Array.isArray(autC.items) ? autC.items : [];
       if (aut.length) {
-        items.push({ type: "Text", text: "Del mismo autor", textEn: "By the same author", style: "h3", padding: 16 });
+        items.push(seccionHeader("Del mismo autor", "By the same author", aut.length));
         items.push({ type: "SingleChildScrollView", key: "autorRail", direction: "horizontal", padding: 16,
           children: [{ type: "Row", gap: 8,
             children: aut.map((it, i) => { const c = relCard(it, i); c.key = "aut-" + i; return c; }) }] });
@@ -9372,7 +9477,7 @@ function readerTree(state, ev) {
   // TERMINAR el capítulo, dentro del contenido (como los lectores de
   // siempre, p. ej. ZonaTMO): «Fin del capítulo» + Anterior / Ir a
   // capítulo / Siguiente (+ ventanita y modo cuando tocan).
-  const panelFin = { type: "Column", key: "finCap", padding: 16, gap: 10, crossAxisAlignment: "center", children: [
+  const panelFin = { type: "Column", key: "finCap", padding: 16, gap: 12, crossAxisAlignment: "center", children: [
     { type: "Text", key: "finTitulo", text: "Fin del capítulo" + (ch ? " " + ch.num : ""),
       textEn: "End of chapter" + (ch ? " " + ch.num : ""), style: "h5", color: "muted" },
     { type: "Row", key: "barraLector", gap: 12, mainAxisAlignment: "center", wrap: true, children: [
@@ -9550,7 +9655,8 @@ function searchTree(state) {
       type: "Column", children: [
         { type: "Form", key: "search", onSubmitted: "search", gap: 8, padding: 16, children: hijosBusca },
         results
-          ? (results.length ? gridOf(decoraNueva(results), VACIO_BUSQUEDA) : VACIO_BUSQUEDA)
+          ? (results.length ? [seccionHeader("Resultados", "Results", results.length),
+              gridOf(decoraNueva(results), VACIO_BUSQUEDA)] : VACIO_BUSQUEDA)
           : { type: "Text", text: "Escribe un título y pulsa Buscar.",
               textEn: "Type a title and press Search.", color: "muted", padding: 16 },
       ] },
@@ -9977,6 +10083,10 @@ function rielTree(key) {
         labelText: "Atrás", labelTextEn: "Back", onPressed: { event: "popBack" } },
       actions: [] },
     body: { type: "SingleChildScrollView", key: "rielBody", children: [{ type: "Column", children: [
+      // v0.8.0 — el título de la sección al estilo de video y, debajo,
+      // su fuente como subtítulo gris de las capturas.
+      seccionHeader(String(r.tit || "Sección").slice(0, 40),
+        String(r.titEn || r.tit || "Section").slice(0, 40), todos.length),
       { type: "Text", text: cuantos, textEn: cuantos, style: "caption", color: "muted", padding: 16 },
       items.length && (todos.length > RIEL_TOPE || start > 0) ?
         { type: "Text", text: "Mostrando " + (start + 1) + "–" + (start + items.length) + " de " + todos.length + ".",
@@ -10240,7 +10350,7 @@ export async function screen(ev) {
       // cubrir (regla del contrato). El día en que su Kino aprenda
       // la fusión, esta fila se une a la de arriba en una sola.
       mergeWithKinoBar: true, dense: true, divider: false,
-      title: { type: "Row", key: "barHomeTitulo", gap: 6, crossAxisAlignment: "center", children: [
+      title: { type: "Row", key: "barHomeTitulo", gap: 8, crossAxisAlignment: "center", children: [
         { type: "TextButton", key: "fuenteBtn", icon: "expand_more",
           labelText: fuenteActiva().nombre, labelTextEn: fuenteActiva().nombre,
           onPressed: { event: "fuentesOpen" } },
@@ -11806,7 +11916,7 @@ function favCard(it) {
   const titulo = String(it.title || "");
   const fSer = fuenteDeUrl(it.url);
   return {
-    type: "Card", key: serieKey("f-", it.url), flush: true,
+    type: "Card", key: serieKey("f-", it.url), flush: true, borderRadius: "large",
     onTap: { event: "openSeries", arg: it.url },
     children: [{ type: "Image", url: it.poster || "", aspect: "2:3", fit: "cover", focus: "top", alt: titulo, altEn: titulo,
         fallback: { type: "Column", padding: 16, crossAxisAlignment: "center",
@@ -11831,7 +11941,7 @@ function estanteriaBody() {
   const cs = cols();
   const nombres = Object.keys(cs).sort(function (a, b) { return (cs[b].ts || 0) - (cs[a].ts || 0); });
   const seccionCols = [
-    { type: "Text", text: "Mis colecciones", textEn: "My collections", style: "h3", padding: 16 },
+    seccionHeader("Mis colecciones", "My collections", nombres.length),
     { type: "Form", key: "colNueva", onSubmitted: "colNueva", gap: 8, padding: 16, children: [
       { type: "TextField", key: "colNom",
         labelText: "Nueva colección", labelTextEn: "New collection",
@@ -11867,8 +11977,7 @@ function estanteriaBody() {
       style: "caption", color: "muted", padding: 16 });
   }
   return { type: "SingleChildScrollView", key: "estBody", children: [{ type: "Column", children: [
-    { type: "Text", text: "Mis favoritos (" + mf.length + ")",
-      textEn: "My favourites (" + mf.length + ")", style: "h3", padding: 16 },
+    seccionHeader("Mis favoritos", "My favourites", mf.length),
     mf.length
       ? { type: "ListView", key: "gridFavsEst", columns: { compact: 3, medium: 4, expanded: 6 },
           padding: 16,
@@ -11958,6 +12067,11 @@ function rankFila(m, pos) {
 
 function rankingsBody(state) {
   const hijos = [
+    // v0.8.0 — el encabezado de la pestaña al estilo de video, con el
+    // conteo de lo que trajo AniList (cuando ya llegó).
+    seccionHeader(state.rankQ ? "Resultados de AniList" : "Rankings de AniList",
+      state.rankQ ? "AniList results" : "AniList rankings",
+      Array.isArray(state.rankDatos) ? state.rankDatos.length : 0),
     { type: "Text", text: state.rankQ
       ? "Resultados de AniList para «" + state.rankQ + "». Toca uno para buscarlo en tu fuente y abrirlo."
       : "Los mangas del momento, según AniList. Toca uno para buscarlo en tu fuente y abrirlo.",
@@ -12853,7 +12967,7 @@ function paraCard(it, rail) {
     children: [img, textoTitulo(titulo)]
       .concat(it.porque ? [{ type: "Text", text: String(it.porque).slice(0, 40),
         textEn: String(it.porque).slice(0, 40),
-        style: "caption", maxLines: 1, color: "muted", padding: { h: 8, bottom: 8 } }] : []) };
+        style: "caption", maxLines: 1, color: "muted", padding: { x: 8, bottom: 8 } }] : []) };
 }
 
 // El riel «Para ti» del Inicio: si ya hay sugerencias (caché de 12 h),
@@ -12864,19 +12978,10 @@ function paraTiRail() {
   const items = todos.slice(0, 8);
   if (items.length >= 3) return [
     // v0.7.0 — encabezado al estilo de video (color primario + insignia).
-    seccionHeader("Para ti", "For you", todos.length),
+    seccionHeader("Para ti", "For you", todos.length, "descubre", "descubreAbrir"),
     { type: "SingleChildScrollView", key: "railPara", direction: "horizontal", padding: 16,
       children: [{ type: "Row", gap: 8,
-        children: items.map((it) => paraCard(it, true)).concat([
-          { type: "Card", key: "vermas-descubre", flush: true,
-            onTap: { event: "descubreAbrir" },
-            children: [{ type: "Column", padding: 16, gap: 4, crossAxisAlignment: "center",
-              children: [
-                { type: "Icon", name: "explore", color: "muted" },
-                { type: "Text", text: "Descubrir", textEn: "Discover",
-                  style: "caption", color: "muted" },
-              ] }] },
-        ]) }] },
+        children: items.map((it) => paraCard(it, true)) }] },
   ];
   return [{ type: "Card", key: "paraEntry", flush: true, onTap: { event: "descubreAbrir" },
     children: [
@@ -12925,9 +13030,10 @@ function descubreTree(p) {
             labelText: "Buscar de nuevo", labelTextEn: "Search again",
             onPressed: { event: "descubreRefrescar" } },
         ] },
-        items.length ? { type: "ListView", key: "paraGrid",
+        items.length ? [seccionHeader("Sugerencias para ti", "Suggestions for you", items.length),
+          { type: "ListView", key: "paraGrid",
           columns: { compact: 2, medium: 3, expanded: 4 },
-          items: items.map((it) => paraCard(it)) } :
+          items: items.map((it) => paraCard(it)) }] :
           { type: "Text", text: "Sin sugerencias todavía.",
             textEn: "No suggestions yet.", color: "muted", padding: 16 },
       ].filter(Boolean) }] },
