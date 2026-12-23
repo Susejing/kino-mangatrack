@@ -1215,7 +1215,15 @@
 // las pantallas internas visten lo mismo; (6) los rieles de
 // actualizados ahora en cuadrícula de 3 («recién agregadas»).
 
-const VERSION = "0.8.0";
+// MangaTrack v0.8.1 «LAS BARRAS DE PELÍCULA» — la barra de arriba
+// fusionada con la de Kino en UNA sola (mergeWithKinoBar + flechita
+// atrás que cierra de verdad), pintada del color primario del tema,
+// con el selector de fuente y la puerta 18+ como PÍLDORAS (la del 18+
+// se rellena cuando el modo está encendido); la barra de abajo con la
+// boletera (movie) en Inicio y la INSIGNIA EN VIVO de la Estantería
+// (cuántas series guardadas hay hoy).
+
+const VERSION = "0.8.1";
 const BASE = "https://www.leercapitulo.co";   // base de los helpers de LeerCapitulo
 // Capítulos que se muestran a la vez en el detalle de una serie (una
 // "ventana"): el estado de una pantalla de Kino admite 64 KB y una
@@ -10253,6 +10261,54 @@ function routeUrl(r) {
   return String((r.params && r.params.url) || (r.args && r.args.url) || r.url || "");
 }
 
+// v0.8.1 — las píldoras de la barra: el selector de fuente y la puerta
+// 18+ con contorno redondeado (borde onPrimary sobre la barra pintada
+// del color primario del tema). La píldora «encendida» se RELLENA de
+// onPrimary y su texto y su chevron pasan solos al color legible del
+// relleno (regla de las propiedades de caja del contrato) — la puerta
+// 18+ encendida se ve llena, apagada solo con su contorno.
+function pillBarra(key, texto, textoEn, evento, encendida) {
+  const txt = { type: "Text", key: key + "Txt", text: texto, textEn: textoEn };
+  const chev = { type: "Icon", key: key + "Chev", name: "expand_more" };
+  if (!encendida) { txt.color = "onPrimary"; chev.color = "onPrimary"; }
+  const pill = { type: "Row", key: key, padding: { x: 12, y: 4 }, gap: 4,
+    crossAxisAlignment: "center", borderRadius: "full",
+    onTap: { event: evento }, children: [txt, chev] };
+  if (encendida) pill.background = "onPrimary";
+  else pill.border = { width: 1, color: "onPrimary" };
+  return pill;
+}
+
+function pillFuente() {
+  return pillBarra("pillFuente", fuenteActiva().nombre, fuenteActiva().nombre,
+    "fuentesOpen", false);
+}
+
+function pill18() {
+  const on = modo18On();
+  const nom = on ? fuente18Activa().nombre + " 18+" : "18+";
+  return pillBarra("pill18", nom, nom, "fuente18Open", on);
+}
+
+// v0.8.1 — las pestañas de la casa con su toque de cine: Inicio con la
+// boletera (movie), la Estantería con su INSIGNIA EN VIVO (cuántas
+// series guardadas hay hoy) y las demás como siempre. La insignia se
+// recalcula en cada dibujado (regla del contrato: «ponlo en cada
+// dibujado»); sin favoritos no hay insignia (nada que contar).
+function navItemsDe() {
+  const items = [
+    { key: "inicio", icon: "movie", label: "Inicio", labelEn: "Home" },
+    { key: "estanteria", icon: "bookmark", label: "Estantería", labelEn: "Shelf" },
+    { key: "rankings", icon: "star", label: "Rankings", labelEn: "Rankings" },
+    { key: "yo", icon: "person", label: "Mi espacio", labelEn: "My space" },
+  ];
+  try {
+    const n = favs().length;
+    if (n > 0) items[1].badge = { text: String(n).slice(0, 12) };
+  } catch (e) { log("insignia favs: " + ((e && e.message) || e)); }
+  return items;
+}
+
 export async function screen(ev) {
   const state = (ev && ev.state) || {};
   const route = (ev && ev.route) || { name: "home" };
@@ -10336,31 +10392,20 @@ export async function screen(ev) {
     // título de la barra admite una fila de nodos, así que el nombre
     // de la fuente activa viaja ahí, al lado de la lupa — al tocarlo
     // se abre la lista de las 7 fuentes (y AniList) para cambiar.
-    appBar: { type: "AppBar", key: "barHome",
-      // v0.4.62/0.4.63/0.4.64 — UNA sola barra, la de Kino
-      // (mergeWithKinoBar, el truco de los plugins de la casa
-      // xuper/latino). v0.4.64 — la captura del teléfono mostró que
-      // el Kino de la persona aún no fusiona: dibuja su barra (con
-      // el nombre y el cerrar) arriba de esta — y el texto
-      // "MangaTrack" de aquí repetía el nombre. Esta barra ya no lo
-      // escribe: queda compactísima, el selector de fuente a la
-      // izquierda y la lupa a la derecha (el buscar «en la barra»,
-      // como pidió KinoDev). La barra superior la dibuja Kino sobre
-      // TODAS las pantallas de plugins y no se puede quitar ni
-      // cubrir (regla del contrato). El día en que su Kino aprenda
-      // la fusión, esta fila se une a la de arriba en una sola.
+        appBar: { type: "AppBar", key: "barHome",
+      // v0.8.1 «LAS BARRAS DE PELÍCULA» — el estilo de las apps de
+      // video de la persona (Fylmo, MegaVideo): UNA sola barra (la
+      // flechita atrás ocupa el lugar del Cerrar de Kino y cierra de
+      // verdad, { close: true } de la receta oficial), pintada del
+      // color primario del tema, con el selector de fuente y la
+      // puerta 18+ como píldoras de contorno redondeado; la del 18+
+      // encendida se RELLENA. La lupa se queda al final, igual.
       mergeWithKinoBar: true, dense: true, divider: false,
-      title: { type: "Row", key: "barHomeTitulo", gap: 8, crossAxisAlignment: "center", children: [
-        { type: "TextButton", key: "fuenteBtn", icon: "expand_more",
-          labelText: fuenteActiva().nombre, labelTextEn: fuenteActiva().nombre,
-          onPressed: { event: "fuentesOpen" } },
-        // v0.4.105 — el selector «18+»: hermano del de fuentes. Apagado
-        // dice «18+»; encendido nombra la fuente adulta activa.
-        { type: "TextButton", key: "btn18", icon: "expand_more",
-          labelText: modo18On() ? fuente18Activa().nombre + " 18+" : "18+",
-          labelTextEn: modo18On() ? fuente18Activa().nombre + " 18+" : "18+",
-          onPressed: { event: "fuente18Open" } },
-      ] },
+      backgroundColor: "primary",
+      leading: { type: "IconButton", icon: "arrow_back", key: "barHomeAtras",
+        labelText: "Atrás", labelTextEn: "Back", onPressed: { close: true } },
+      title: { type: "Row", key: "barHomeTitulo", gap: 8,
+        crossAxisAlignment: "center", children: [pillFuente(), pill18()] },
       actions: [
         { type: "IconButton", icon: "search", key: "goSearch",
           labelText: "Buscar", labelTextEn: "Search", onPressed: { event: "goSearch" } },
@@ -10368,12 +10413,8 @@ export async function screen(ev) {
     body: body,
     // v0.4.119 — la barra de abajo: cuatro pestañas, el modelo de la casa.
     bottomNavigationBar: { type: "NavigationBar",
-      items: [
-        { key: "inicio", icon: "home", label: "Inicio", labelEn: "Home" },
-        { key: "estanteria", icon: "bookmark", label: "Estantería", labelEn: "Shelf" },
-        { key: "rankings", icon: "star", label: "Rankings", labelEn: "Rankings" },
-        { key: "yo", icon: "person", label: "Mi espacio", labelEn: "My space" },
-      ],
+      items: navItemsDe(),
+      
       value: tab,
       onChanged: "mtTab" },
   };
