@@ -1232,7 +1232,10 @@
 // para contenido fijo abajo). navItemsDe queda definido sin usos: es
 // el camino de reversión a la barra nativa.
 
-const VERSION = "0.8.6";
+const VERSION = "0.8.7";
+// 0.8.7 «LA PROPINA»: botón «Donar» en el Inicio, bajo el destacado de
+// hoy, como la casa de Kinora — abre el Ko-fi de Susejing y Kino pide
+// confirmación antes de salir al enlace.
 // 0.8.6 «EL CANDADO VIVO»: la verificación vale ~24 h y se re-chequea con la bóveda de Kino (vault). Quien sale del grupo de Telegram queda fuera en máximo un día.
 // ── El candado de Telegram (capacidades «identity» y «vault», Kino 0.9.90+) ───────────────
 // MangaTrack solo funciona para quien está en el grupo de Kino en Telegram
@@ -9124,8 +9127,18 @@ async function homeTree() {
   // contenido), los chips recién bajado del hero, el Top 10 y las
   // filas de la persona; el SERVICIO (aviso de Mangas.in, scans,
   // catálogo) al FINAL, como pidió la persona.
+  // v0.8.7 «LA PROPINA»: el botón Donar bajo el destacado, como la
+  // casa de Kinora — el Ko-fi de Susejing; Kino pide confirmación
+  // antes de abrir el enlace externo. Va tras el hero y antes de los
+  // avisos: siempre a la vista, caiga o no la fuente.
+  const donar = [
+    { type: "Button", key: "btnDonar", labelText: "Donar", labelTextEn: "Donate",
+      onPressed: { go: { url: { href: "https://ko-fi.com/susejlegend", title: "Apoyar a Susejing en Ko-fi" } } },
+      alignSelf: "center" },
+  ];
   return { type: "SingleChildScrollView", key: "home", children: []
     .concat(hero)
+    .concat(donar)
     .concat(avisoFuente)
     .concat(chipsArriba)
     .concat(railTop)
