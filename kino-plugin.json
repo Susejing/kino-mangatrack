@@ -1,7 +1,7 @@
 {
   "id": "mangatrack",
   "name": "MangaTrack",
-  "version": "0.8.4",
+  "version": "0.8.5",
   "categories": [
     "manga"
   ],
@@ -83,7 +83,8 @@
     "resolve",
     "search",
     "homeWidget",
-    "episodes"
+    "episodes",
+    "identity"
   ],
   "recommends": [
     "Susejing/kino-anitrack",
@@ -172,7 +173,7 @@
   ],
   "signature": {
     "authorKey": "be399eb52081ebfee672d8dc768ee2ddb3c141a0fd55f8238c8c2290add57e7a",
-    "value": "0eed2ae24fc2a8ccc2f3cc13048899603d7a5b616cd21e2ea23fd01e9207ee3fa528c24946fbd6a578a831b2f229205969858de9ebbd588765ecf9ad8ee11d0f"
+    "value": "e11292416e51d37478be90e0e09550d814bfe5713643f15052251847ecf71aaa0973342f08d6d5cf14f7eabe0c4c1863e800cb7fbf59df31632647e394f55d0a"
   },
   "provides": {
     "mangas": {

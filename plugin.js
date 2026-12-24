@@ -1232,7 +1232,70 @@
 // para contenido fijo abajo). navItemsDe queda definido sin usos: es
 // el camino de reversión a la barra nativa.
 
-const VERSION = "0.8.4";
+const VERSION = "0.8.5";
+// ── El candado de Telegram (capacidad «identity», Kino 0.9.77+) ───────────────
+// MangaTrack solo funciona para quien está en el grupo de Kino en Telegram
+// (t.me/Kinoapptv). Kino mismo lo exige al instalar o actualizar este plugin,
+// y aquí se verifica con kino.identity desde la pantalla propia: la
+// verificación es una vez por aparato y queda guardada en el almacen del
+// plugin; sin ella, el contenido (Inicio, búsqueda, fichas, reproducción)
+// queda cerrado con un mensaje que dice cómo activarlo.
+var SJTG_GRUPO = 'https://t.me/Kinoapptv';
+var SJTG_KEY = 'sjTg:mangatrack:v1';
+var SJTG_NOMBRE = 'MangaTrack';
+function sjTgOk() {
+  try { var v = JSON.parse(kino.storage.get(SJTG_KEY) || 'null'); return !!(v && typeof v.id === 'string' && v.id); } catch (e) { return false; }
+}
+function sjTgGuardar(id) {
+  try { kino.storage.set(SJTG_KEY, JSON.stringify({ at: Date.now(), id: String(id) })); } catch (e) { /* almacen lleno: se vuelve a verificar */ }
+}
+async function sjTgVerificar() {
+  try {
+    if (typeof kino.identity !== 'object' || !kino.identity || typeof kino.identity.telegram !== 'function') return { ok: false, razon: 'antigua' };
+    var quien = await kino.identity.telegram();
+    if (quien && typeof quien.id === 'string' && quien.id) { sjTgGuardar(quien.id); return { ok: true }; }
+    return { ok: false, razon: 'rara' };
+  } catch (e) {
+    var c = e && e.code ? String(e.code) : '';
+    if (c === 'permission_denied') return { ok: false, razon: 'permiso' };
+    if (c === 'not_available') return { ok: false, razon: 'vincular' };
+    if (c === 'rate_limited') return { ok: false, razon: 'calma' };
+    return { ok: false, razon: 'otro' };
+  }
+}
+function sjTgPorton() {
+  return kino.error('auth_required', SJTG_NOMBRE + ': sin verificar en Telegram', { userMessage: SJTG_NOMBRE + ' solo funciona estando en el grupo de Kino en Telegram. Abre ' + SJTG_NOMBRE + ' desde el menú y toca «Verificar ahora» para activarlo.' });
+}
+function sjTgVista(razon) {
+  var t = {
+    antigua: ['Este Kino es muy viejo para verificar Telegram: actualiza Kino y vuelve a abrir ' + SJTG_NOMBRE + '.', 'This Kino is too old to verify Telegram: update Kino and reopen ' + SJTG_NOMBRE + '.'],
+    vincular: ['Vincula tu Telegram en Kino para usar ' + SJTG_NOMBRE + ': se abre la hoja de Kino, el bot te invita al grupo y, al volver, toca «Verificar ahora».', 'Link your Telegram in Kino to use ' + SJTG_NOMBRE + ": Kino's sheet opens, the bot invites you to the group, then tap \"Verify now\"."],
+    permiso: ['Activa «Dejar que sepa mi usuario de Telegram» en Ajustes ▸ ' + SJTG_NOMBRE + ' y toca «Verificar ahora».', 'Turn on "Let it know my Telegram user" in Settings ▸ ' + SJTG_NOMBRE + ' and tap "Verify now".'],
+    calma: ['Kino pide un momento de calma: espera un poco y vuelve a tocar «Verificar ahora».', 'Kino asks for a moment: wait a bit and tap "Verify now" again.'],
+    otro: ['No se pudo verificar ahora: revisa tu internet y vuelve a tocar «Verificar ahora».', 'Could not verify now: check your internet and tap "Verify now" again.'],
+    rara: ['Kino no entregó la identidad completa: vuelve a tocar «Verificar ahora».', 'Kino did not return a full identity: tap "Verify now" again.']
+  }[razon] || ['Este plugin solo funciona estando en el grupo de Kino en Telegram.', "This plugin only works for members of Kino's Telegram group."];
+  var botones = [
+    { type: 'ElevatedButton', key: 'sjTgVerificarBtn', icon: 'check_circle', labelText: 'Verificar ahora', labelTextEn: 'Verify now', onPressed: { event: 'sjTgVerificar' } },
+    { type: 'Button', key: 'sjTgUnirmeBtn', variant: 'secondary', labelText: 'Unirme al grupo de Kino', labelTextEn: "Join Kino's group", onPressed: { go: { url: { href: SJTG_GRUPO, title: 'Vas a salir al grupo de Telegram de Kino' } } } }
+  ];
+  try {
+    if (typeof kino.pluginApiVersion === 'number' && kino.pluginApiVersion >= 29) {
+      botones.push({ type: 'Button', key: 'sjTgRelinkBtn', variant: 'secondary', labelText: 'Pantalla de Telegram de Kino', labelTextEn: 'Kino Telegram screen', onPressed: { go: { relinkTelegram: true } } });
+    }
+  } catch (e) { /* sin pluginApiVersion: los otros dos botones bastan */ }
+  return {
+    type: 'Scaffold', key: 'sjTgCandado',
+    body: { type: 'SingleChildScrollView', key: 'sjTgScroll', children: [{ type: 'Column', key: 'sjTgCol', mainAxisAlignment: 'center', crossAxisAlignment: 'center', padding: 24, gap: 14, children: [
+      { type: 'Icon', key: 'sjTgIcono', name: 'send', color: 'primary' },
+      { type: 'Text', key: 'sjTgTitulo', style: 'h3', text: 'Verificación de Telegram', textEn: 'Telegram verification' },
+      { type: 'Text', key: 'sjTgMsj', style: 'p', text: t[0], textEn: t[1] },
+      { type: 'Text', key: 'sjTgNota', style: 'caption', color: 'muted', text: 'Es una sola vez en este aparato. El plugin usa la identidad de Kino para comprobar que estás en el grupo de Telegram de Kino (t.me/Kinoapptv).', textEn: "Just once on this device. The plugin uses Kino's identity to check that you are in Kino's Telegram group (t.me/Kinoapptv)." },
+      { type: 'Column', key: 'sjTgBotones', gap: 10, crossAxisAlignment: 'center', children: botones }
+    ] }] }
+  };
+}
+
 const BASE = "https://www.leercapitulo.co";   // base de los helpers de LeerCapitulo
 // Capítulos que se muestran a la vez en el detalle de una serie (una
 // "ventana"): el estado de una pantalla de Kino admite 64 KB y una
@@ -5231,6 +5294,7 @@ async function vigiaUnUrl(url) {
 // llama decide su propio respaldo.
 export async function proto_mangas_populares(arg) {
   await null;
+  if (!sjTgOk()) throw sjTgPorton();
   const a = arg || {};
   const max = Math.max(3, Math.min(12, Math.floor(Number(a.max) || 6)));
   let items = [];
@@ -5269,6 +5333,7 @@ export async function proto_mangas_populares(arg) {
 // trabajo de fondo. Sin red: todo del almacén; el toque de una serie abre
 // su ficha en el plugin y el del título abre la pantalla.
 export async function widget() {
+  if (!sjTgOk()) return { title: SJTG_NOMBRE, items: [] };
   await null;
   try {
     const f = favs();
@@ -5309,6 +5374,7 @@ function idDeRef(ref) {
 
 export async function search(q) {
   await null;
+  if (!sjTgOk()) throw sjTgPorton();
   try {
     const query = (q && typeof q === "object") ? q : { q: String(q || "") };
     const texto = String(query.q || "").trim();
@@ -5336,6 +5402,7 @@ export async function search(q) {
 
 export async function episodes(ref) {
   await null;
+  if (!sjTgOk()) throw sjTgPorton();
   try {
     const url = (ref && typeof ref === "object") ? String(ref.url || ref.ref || "") : String(ref || "");
     if (!url) kino.error("not_found", "episodes: sin ref");
@@ -5371,6 +5438,7 @@ export async function episodes(ref) {
 
 export async function resolve() {
   await null;
+  if (!sjTgOk()) throw sjTgPorton();
   throw kino.error("not_found",
     "MangaTrack lee mangas en su propia pantalla: ábrelo y busca tu serie ahí. No reproduce video.");
 }
@@ -5498,7 +5566,8 @@ async function salasTree(state) {
 }
 
 export async function job(ctx) {
-  await null;
+  await null;  if (!sjTgOk()) return;
+
   const manual = !!(ctx && ctx.reason === "manual");
   // La campana no existe en Kinos viejos: sin ella el turno solo siembra.
   if (typeof kino.notifications !== "object" || !kino.notifications) {
@@ -10418,6 +10487,7 @@ function cuerpoFlexDe(b) {
 
 export async function screen(ev) {
   const state = (ev && ev.state) || {};
+  if (!sjTgOk()) return sjTgVista(state.sjTgRazon);
   const route = (ev && ev.route) || { name: "home" };
   try {
     if (route.name === "detail") {
@@ -10601,6 +10671,11 @@ async function buscarQ(q, sec) {
 export async function screenEvent(ev) {
   const name = ev.name;
   const state = ev.state || {};
+  if (name === 'sjTgVerificar') {
+    const rTg = await sjTgVerificar();
+    return rTg.ok ? { go: { screen: {} } } : { state: { sjTgRazon: rTg.razon } };
+  }
+  if (!sjTgOk()) return { state: { sjTgRazon: state.sjTgRazon || 'candado' } };
   try {
     if (name === "open") {
       limpiaAlmacen();

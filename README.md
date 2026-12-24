@@ -43,11 +43,20 @@ No es una web dentro de la app: MangaTrack dibuja sus propias pantallas y lee la
 - **Lector**: elige tira vertical o página por página (ajustes del lector); en tira, las páginas llegan por tandas — al acercarte al final llegan las siguientes, o pídelas con **«Bajar más páginas»**.
 - **Reportes**: si algo no carga, abre el **Registro** (Ajustes ▸ Registro de MangaTrack): ahí dice qué pasó con cada petición, y es lo primero que hay que mandar al reportar un problema.
 
+## Verificación de Telegram
+
+MangaTrack usa la verificación oficial de Kino: para usarlo hay que estar verificado en el [grupo de Telegram de Kino](https://t.me/Kinoapptv). Al instalar o actualizar, Kino te invita a unirte y vincular tu cuenta de Telegram (una sola vez por aparato); la primera vez que abras MangaTrack verás un candado con un botón **«Verificar ahora»** y otro para unirte al grupo.
+
+- La verificación se guarda en tu aparato y no caduca, pero se repite si reinstalas el plugin o si apagas «Dejar que sepa mi usuario de Telegram» en Ajustes.
+- Kino le da al plugin un identificador estable de tu Telegram (un pseudónimo), nunca tu nombre ni tu número.
+
+
 ## Permisos (capacidades) explicadas
 
 - **`screen`** — dibujar sus propias pantallas dentro de Kino.
 - **`shared`** — respaldar favoritos e historial en la nube de Kino para que sigan en otro aparato.
 - **`storageLarge`** — un almacén local más grande (16 MB) para guardar las portadas y páginas convertidas; sin red se vuelven a dibujar desde ahí.
+- **`identity`** — la verificación de Telegram (mira «Verificación de Telegram»).
 
 No pide cuentas de ningún sitio: lee lo que los sitios sirven sin sesión, como lo hacen las apps de lectura habituales.
 
