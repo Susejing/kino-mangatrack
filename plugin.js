@@ -1285,7 +1285,20 @@
 // el Registro cuenta qué se quedó lento. Y la IA lee los gustos de
 // VERDAD: favoritos, colecciones e historial (antes solo favoritos,
 // y quien guarda todo en colecciones recibía los populares de siempre).
-const VERSION = "0.8.13";
+// 0.8.14 «LAS SECCIONES CON PÁGINAS»: cada «Ver más» del Inicio y el
+// «Catálogo completo» estrenan la fila de paginación del buscador
+// («‹ Anterior / Página N / Siguiente ›») en TODAS las fuentes.
+// Antes la pantalla de un riel era una ventana de 24 con botones
+// «Series anteriores/siguientes» + «Cargar más del sitio»; ahora es
+// PÁGINAS: «Anterior» y «Siguiente» por lo ya cargado son
+// instantáneos (sin red) y, al llegarse al final de lo cargado,
+// «Siguiente» pide la siguiente página del sitio si la fuente la
+// tiene (la vieja lógica de cargarRiel, intacta, ahora viaja detrás
+// del botón). Cada «Ver más» abre su sección en la página 1, el fin
+// sigue siendo honesto («Es todo lo que esta sección trae.» cuando
+// la fuente ya no tiene más) y los rieles locales (historial, «Lo
+// que sigo», «Series añadidas») pagan igual, hasta donde lleguen.
+const VERSION = "0.8.14";
 // v0.8.10 — espera larga por TROZOS: kino.sleep solo acepta 0..5000 ms,
 // así que las carreras de 8/12/20/40 s esperan en cuotas de 5 s (una
 // cuota que falle por límite ya no revienta la carrera entera).
@@ -10179,7 +10192,10 @@ function catalogTree(c) {
   // v0.4.112 — el catálogo también viste a las fuentes 18+ (c.f).
   const f = (c.f && esFuente18(c.f)) ? fuente18PorId(c.f) : fuentePorId(c.f || "leercapitulo");
   const todos = Array.isArray(c.items) ? c.items : [];
-  const start = Math.max(0, parseInt(c.start, 10) || 0);
+  // v0.8.14 — la ventana del catálogo también se vuelve PÁGINA
+  // (alineada a CAT_TOPE) con su fila «‹ Anterior / Página N /
+  // Siguiente ›» gemela de la del buscador.
+  const start = Math.floor(Math.max(0, parseInt(c.start, 10) || 0) / CAT_TOPE) * CAT_TOPE;
   // v0.4.29 — las portadas MW de la ventana visible se cambian por
   // sus copias locales (si ya están en el almacén).
   const items = decoraNueva(todos.slice(start, start + CAT_TOPE));
@@ -10187,6 +10203,8 @@ function catalogTree(c) {
   const hayMas = c.mas === undefined || c.mas === null
     ? (todos.length < total)
     : !!c.mas;
+  const pagCat = Math.floor(start / CAT_TOPE) + 1;
+  const hayNextCat = start + CAT_TOPE < todos.length || hayMas;
   let drops = [];
   if (f.id === "lectorxd") {
     drops = [
@@ -10276,12 +10294,24 @@ function catalogTree(c) {
               (c.totalTxt || todos.length + " series") + ".",
             textEn: "Showing " + (start + 1) + "–" + (start + items.length) + ".",
             style: "caption", color: "muted", padding: 16 } : null,
-        start > 0 ? { type: "ElevatedButton", key: "catPrevW", icon: "arrow_back",
-          labelText: "‹ Series anteriores", labelTextEn: "Previous series", onPressed: "catPrevW" } : null,
-        start + CAT_TOPE < todos.length ? { type: "ElevatedButton", key: "catNextW", icon: "expand_more",
-          labelText: "Series siguientes ›", labelTextEn: "Next series", onPressed: "catNextW" } : null,
-        hayMas ? { type: "ElevatedButton", key: "catMore", icon: "expand_more",
-          labelText: "Cargar más del sitio", labelTextEn: "Load more from site", onPressed: "catMore" } : null,
+        // v0.8.14 — LA PAGINACIÓN DEL CATÁLOGO, gemela de la del
+        // buscador y de los rieles: «Anterior» solo desde la 2;
+        // «Siguiente» recorre lo ya cargado (instantáneo, sin red) y,
+        // al acabarse, pide la siguiente página del sitio (el viejo
+        // «Cargar más del sitio» viaja ahora detrás del botón).
+        pagCat > 1 || hayNextCat ? { type: "Row", key: "filaPagCat",
+          gap: 8, padding: 16, mainAxisAlignment: "center",
+          crossAxisAlignment: "center", children: [
+            pagCat > 1 ? { type: "ElevatedButton", key: "catPrev", icon: "arrow_back",
+              labelText: "Anterior", labelTextEn: "Previous", onPressed: "catPrev" } : null,
+            { type: "Text", text: "Página " + pagCat, textEn: "Page " + pagCat,
+              style: "caption", color: "muted" },
+            hayNextCat ? { type: "ElevatedButton", key: "catNext", icon: "arrow_forward",
+              labelText: "Siguiente", labelTextEn: "Next", onPressed: "catNext" } : null,
+          ].filter(Boolean) } : null,
+        !hayMas && start + CAT_TOPE >= todos.length ? { type: "Text",
+          text: "Es todo el catálogo que esta fuente trae.",
+          textEn: "This is all this catalog has.", style: "caption", color: "muted", padding: 16 } : null,
       ].filter(Boolean) }] },
   };
 }
@@ -10392,9 +10422,12 @@ async function cargarCatalogo(cat, page, conRuta) {
   }
   if (mas === undefined || mas === null) mas = nuevos.length > 0 && !sinNuevas;
   const capLleno = sinNuevas && nuevos.length > 0 && items.length >= CAT_ALMACEN;
-  // v0.4.3 — la ventana salta a lo recién cargado: tras "Cargar más" se
-  // ven las últimas CAT_TOPE series y "‹ / ›" recorre las más viejas.
-  const start = Math.max(0, items.length - CAT_TOPE);
+  // v0.8.14 — la ventana salta a la PÁGINA donde empieza lo nuevo
+  // (alineada a CAT_TOPE): tras «Siguiente» que pide al sitio, la
+  // vista muestra la primera tanda con series frescas; «‹ Anterior»
+  // recorre las más viejas.
+  const start = Math.min(Math.max(0, Math.floor(prev.length / CAT_TOPE) * CAT_TOPE),
+    Math.max(0, items.length - 1));
   // v0.4.4 — con el guardián del almacén; si no se puede guardar, se
   // avisa y NO se abre la pantalla (antes quedaba "cargando" para
   // siempre o el botón "Cargar más" fingía que no pasaba nada).
@@ -10441,10 +10474,18 @@ function rielTree(key) {
   for (let i = 0; i < FUENTES18.length; i++) if (FUENTES18[i].id === r.f) f = FUENTES18[i];
   if (!f) f = fuentePorId(r.f || "leercapitulo");
   const todos = r.items;
-  const start = Math.max(0, parseInt(r.start, 10) || 0);
+  // v0.8.14 — la ventana del riel se vuelve PÁGINA de RIEL_TOPE: el
+  // start se alinea a la cuadrícula de páginas (los rieles viejos
+  // guardados podían traer un start salteado del «Cargar más» de
+  // antes) y la fila «‹ Anterior / Página N / Siguiente ›» es gemela
+  // de la del buscador.
+  const start = Math.floor(Math.max(0, parseInt(r.start, 10) || 0) / RIEL_TOPE) * RIEL_TOPE;
   // v0.4.29 — la ventana visible se dibuja con las portadas MW ya
   // convertidas (copias locales del almacén, sin red).
   const items = decoraNueva(todos.slice(start, start + RIEL_TOPE));
+  const pag = Math.floor(start / RIEL_TOPE) + 1;
+  const hayNextLocal = start + RIEL_TOPE < todos.length;
+  const hayNext = hayNextLocal || !!r.mas;
   const cuantos = todos.length + (todos.length === 1 ? " serie" : " series") +
     (r.f === "hist" || r.f === "sigo" ? "" : " · " + f.nombre);
   return {
@@ -10465,18 +10506,25 @@ function rielTree(key) {
           textEn: "Showing " + (start + 1) + "–" + (start + items.length) + " of " + todos.length + ".",
           style: "caption", color: "muted", padding: 16 } : null,
       items.length ? gridOf(items, VACIO_SERIES) : VACIO_SERIES,
-      start > 0 ? { type: "ElevatedButton", key: "rielPrevW", icon: "arrow_back",
-        labelText: "‹ Series anteriores", labelTextEn: "Previous series",
-        onPressed: { event: "rielPrevW", arg: key } } : null,
-      start + RIEL_TOPE < todos.length ? { type: "ElevatedButton", key: "rielNextW", icon: "expand_more",
-        labelText: "Series siguientes ›", labelTextEn: "Next series",
-        onPressed: { event: "rielNextW", arg: key } } : null,
-      r.mas
-        ? { type: "ElevatedButton", key: "rielMas", icon: "expand_more",
-            labelText: "Cargar más del sitio", labelTextEn: "Load more from site",
-            onPressed: { event: "rielMas", arg: key } }
-        : { type: "Text", text: "Es todo lo que esta sección trae.",
-            textEn: "This is all this section has.", style: "caption", color: "muted", padding: 16 },
+      // v0.8.14 — LA PAGINACIÓN DE LAS SECCIONES, gemela de la del
+      // buscador: «Anterior» solo desde la 2; «Siguiente» recorre lo
+      // ya cargado (instantáneo, sin red) y, al acabarse, pide la
+      // siguiente página del sitio (cargarRiel decide si la fuente
+      // la tiene y avisa cuando ya no quedan).
+      pag > 1 || hayNext ? { type: "Row", key: "filaPagRiel",
+        gap: 8, padding: 16, mainAxisAlignment: "center",
+        crossAxisAlignment: "center", children: [
+          pag > 1 ? { type: "ElevatedButton", key: "rielPrev", icon: "arrow_back",
+            labelText: "Anterior", labelTextEn: "Previous",
+            onPressed: { event: "rielPrev", arg: key } } : null,
+          { type: "Text", text: "Página " + pag, textEn: "Page " + pag,
+            style: "caption", color: "muted" },
+          hayNext ? { type: "ElevatedButton", key: "rielNext", icon: "arrow_forward",
+            labelText: "Siguiente", labelTextEn: "Next",
+            onPressed: { event: "rielNext", arg: key } } : null,
+        ].filter(Boolean) } : null,
+      !r.mas && !hayNextLocal ? { type: "Text", text: "Es todo lo que esta sección trae.",
+          textEn: "This is all this section has.", style: "caption", color: "muted", padding: 16 } : null,
     ].filter(Boolean) }] },
   };
 }
@@ -10611,10 +10659,14 @@ async function cargarRiel(key) {
     return { state: { rielTk: Date.now() }, toast: "No quedan más en esta sección." };
   }
   const items = r.items.concat(frescos).slice(0, 120);
-  // La ventana salta a lo recién cargado (el patrón del catálogo):
-  // así «Cargar más» siempre deja a la vista series nuevas.
+  // v0.8.14 — tras pedir la siguiente página, la vista salta a la
+  // PÁGINA donde empieza lo nuevo (ventana alineada a RIEL_TOPE, el
+  // patrón del catálogo): «Siguiente» siempre deja a la vista series
+  // nuevas, no el final a ciegas.
+  const start = Math.min(Math.max(0, Math.floor(r.items.length / RIEL_TOPE) * RIEL_TOPE),
+    Math.max(0, items.length - 1));
   const ok = setJsonCache("riel:" + key, { f: r.f, tit: r.tit, titEn: r.titEn, via: r.via || "",
-    items: items, page: page, mas: true, start: Math.max(0, items.length - RIEL_TOPE) });
+    items: items, page: page, mas: true, start: start });
   if (!ok) return { toast: "El almacén del plugin está lleno: no pude guardar más." };
   log("riel " + key + " pág " + page + ": +" + frescos.length + " → " + items.length + " series");
   return { state: { rielTk: Date.now() } };
@@ -10943,7 +10995,36 @@ async function buscarQ(q, sec, pagina) {
           ? results.length + " resultados" + (pag > 1 ? " · página " + pag : "")
           : "Sin resultados" + (pag > 1 ? " en la página " + pag : "") };
 }
-export async function screenEvent(ev) {
+export // v0.8.14 — la acción del viejo «Cargar más del sitio» del catálogo,
+// ahora compartida: la llama el botón «Siguiente» cuando ya se
+// recorrió todo lo cargado (y «catMore», por si una pantalla vieja
+// cacheada todavía lo manda). Pide la página siguiente del sitio con
+// los MISMOS filtros y avisa con la cuenta honesta.
+async function catalogoSiguiente() {
+  const c = getJson("cat", null);
+  if (!c || !Array.isArray(c.items) || !c.items.length) {
+    return await cargarCatalogo({ genre: "", type: "", status: "", order: "", demo: "" }, 1, true);
+  }
+  const antes = c.items.length;
+  const r = await cargarCatalogo({ genre: c.genre || "", type: c.type || "", status: c.status || "", order: c.order || "", demo: c.demo || "",
+    f: c.f || "", idi: c.idi || "" },
+    (c.page || 1) + 1, false);
+  const c2 = getJson("cat", null) || {};
+  const ahora = Array.isArray(c2.items) ? c2.items.length : 0;
+  const nuevosN = Math.max(0, ahora - antes);
+  // v0.4.4 — guarda honesta: si la página guardada no avanzó, la
+  // escritura falló (almacén lleno) y se avisa en vez de fingir
+  // que cargó.
+  const falloGuardado = (c2.page || 1) <= (c.page || 1);
+  return { state: (r && r.state) || {}, toast: falloGuardado
+    ? "El almacén del plugin está lleno: no pude guardar más series."
+    : nuevosN > 0
+    ? "+" + nuevosN + " series (" + ahora + " en el catálogo)"
+    : (c2.lleno ? "Catálogo lleno (" + CAT_ALMACEN + " series): recórrelo con ‹ Anterior."
+      : "El sitio no trajo series nuevas: fin de la lista.") };
+}
+
+async function screenEvent(ev) {
   const name = ev.name;
   const state = ev.state || {};
   if (name === 'sjTgVerificar') {
@@ -11298,13 +11379,15 @@ export async function screenEvent(ev) {
       return await cargarCatalogo({ genre: "", type: "", status: "", order: "", demo: "" }, 1, true);
     }
     // v0.4.27 — «Ver más»: la tarjetita del riel abre su sección en
-    // cuadrícula; el botón de la cuadrícula trae la siguiente página
-    // del sitio donde la hay.
+    // cuadrícula; v0.8.14 — cada visita abre su sección en la PÁGINA 1
+    // (antes heredaba la última ventana en la que quedó).
     if (name === "verMas") {
       const key = String(ev.arg || "");
-      if (!getJson("riel:" + key, null)) {
+      const r = getJson("riel:" + key, null);
+      if (!r) {
         return { toast: "Esa sección ya no está: vuelve al Inicio y toca «Ver más» otra vez." };
       }
+      if (Array.isArray(r.items)) setJsonCache("riel:" + key, Object.assign({}, r, { start: 0 }));
       return { route: { push: "riel", params: { key: key } } };
     }
     if (name === "rielMas") return await cargarRiel(String(ev.arg || ""));
@@ -11583,53 +11666,46 @@ export async function screenEvent(ev) {
       const v = String(ev.value || "");
       return await cargarCatalogo({ genre: v, type: "", status: "", order: "", demo: "" }, 1, true);
     }
-    if (name === "catMore") {
-      const c = getJson("cat", null);
-      if (!c || !Array.isArray(c.items) || !c.items.length) {
-        return await cargarCatalogo({ genre: "", type: "", status: "", order: "", demo: "" }, 1, true);
-      }
-      const antes = c.items.length;
-      const r = await cargarCatalogo({ genre: c.genre || "", type: c.type || "", status: c.status || "", order: c.order || "", demo: c.demo || "",
-        f: c.f || "", idi: c.idi || "" },
-        (c.page || 1) + 1, false);
-      const c2 = getJson("cat", null) || {};
-      const ahora = Array.isArray(c2.items) ? c2.items.length : 0;
-      const nuevosN = Math.max(0, ahora - antes);
-      // v0.4.4 — guarda honesta: si la página guardada no avanzó, la
-      // escritura falló (almacén lleno) y se avisa en vez de fingir
-      // que cargó.
-      const falloGuardado = (c2.page || 1) <= (c.page || 1);
-      return { state: (r && r.state) || {}, toast: falloGuardado
-        ? "El almacén del plugin está lleno: no pude guardar más series."
-        : nuevosN > 0
-        ? "+" + nuevosN + " series (" + ahora + " en el catálogo)"
-        : (c2.lleno ? "Catálogo lleno (" + CAT_ALMACEN + " series): recórrelo con ‹ / ›."
-          : "El sitio no trajo series nuevas: fin de la lista.") };
-    }
-    if (name === "catPrevW" || name === "catNextW") {
-      // Ventanas del catálogo: mueven la vista por lo ya cargado, sin
-      // pedirle nada al sitio (instantáneo).
+    if (name === "catMore") return await catalogoSiguiente();
+    if (name === "catPrev" || name === "catNext") {
+      // v0.8.14 — paginación del catálogo: «Anterior»/«Siguiente» por
+      // lo ya cargado mueven la PÁGINA sin red (instantáneo); al
+      // acabarse lo cargado, «Siguiente» pide la siguiente página del
+      // sitio (la acción del viejo «Cargar más»).
       const c = getJson("cat", null);
       if (!c || !Array.isArray(c.items) || !c.items.length) return null;
-      const start = Math.max(0, parseInt(c.start, 10) || 0);
-      const tope = Math.max(0, c.items.length - CAT_TOPE);
-      const ns = name === "catPrevW" ? Math.max(0, start - CAT_TOPE)
-        : Math.min(tope, start + CAT_TOPE);
-      setJsonCache("cat", Object.assign({}, c, { start: ns }));
-      return { state: { catTk: Date.now() } };
+      const start = Math.floor(Math.max(0, parseInt(c.start, 10) || 0) / CAT_TOPE) * CAT_TOPE;
+      if (name === "catPrev") {
+        if (start <= 0) return null;
+        setJsonCache("cat", Object.assign({}, c, { start: Math.max(0, start - CAT_TOPE) }));
+        return { state: { catTk: Date.now() } };
+      }
+      if (start + CAT_TOPE < c.items.length) {
+        setJsonCache("cat", Object.assign({}, c, { start: start + CAT_TOPE }));
+        return { state: { catTk: Date.now() } };
+      }
+      return await catalogoSiguiente();
     }
-    if (name === "rielPrevW" || name === "rielNextW") {
-      // v0.4.28 — ventanas de la pantalla «Ver más» de un riel: mueven
-      // la vista por lo ya cargado, sin pedirle nada al sitio.
+    if (name === "rielPrev" || name === "rielNext") {
+      // v0.8.14 — paginación de la pantalla «Ver más»: «Anterior» y
+      // «Siguiente» por lo ya cargado mueven la PÁGINA sin red
+      // (instantáneo); al llegarse al final de lo cargado,
+      // «Siguiente» pide la siguiente página del sitio (cargarRiel
+      // decide y avisa si la fuente ya no tiene más).
       const rkey = String(ev.arg || "");
       const r = getJson("riel:" + rkey, null);
       if (!r || !Array.isArray(r.items) || !r.items.length) return null;
-      const start = Math.max(0, parseInt(r.start, 10) || 0);
-      const tope = Math.max(0, r.items.length - RIEL_TOPE);
-      const ns = name === "rielPrevW" ? Math.max(0, start - RIEL_TOPE)
-        : Math.min(tope, start + RIEL_TOPE);
-      setJsonCache("riel:" + rkey, Object.assign({}, r, { start: ns }));
-      return { state: { rielTk: Date.now() } };
+      const start = Math.floor(Math.max(0, parseInt(r.start, 10) || 0) / RIEL_TOPE) * RIEL_TOPE;
+      if (name === "rielPrev") {
+        if (start <= 0) return null;
+        setJsonCache("riel:" + rkey, Object.assign({}, r, { start: Math.max(0, start - RIEL_TOPE) }));
+        return { state: { rielTk: Date.now() } };
+      }
+      if (start + RIEL_TOPE < r.items.length) {
+        setJsonCache("riel:" + rkey, Object.assign({}, r, { start: start + RIEL_TOPE }));
+        return { state: { rielTk: Date.now() } };
+      }
+      return await cargarRiel(rkey);
     }
     // v0.5.0 — SALAS DE LECTURA (capability "room"). open y join SOLO
     // aquí (toque de la persona); send/inbox desde pantalla o tick.
