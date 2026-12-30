@@ -1,7 +1,7 @@
 {
   "id": "mangatrack",
   "name": "MangaTrack",
-  "version": "0.8.12",
+  "version": "0.8.13",
   "categories": [
     "manga"
   ],
@@ -174,7 +174,7 @@
   ],
   "signature": {
     "authorKey": "be399eb52081ebfee672d8dc768ee2ddb3c141a0fd55f8238c8c2290add57e7a",
-    "value": "9915c87fddd9b84e62bca83176af14b14e26680d8f2dc51a9122ab5b8a73ccca176a1faf4c75a35569928060ceba74c9a5a6ec65091fe8e9a39b3d4ac3ccf100"
+    "value": "3f7dc152ce517c3e1019037fd4e40b9f67b370f14c5c0cda508824d5ab4bf362adfe987de51c0271bf876c7febdece579dbfe61fc9097705be0a14881a8fcb03"
   },
   "provides": {
     "mangas": {

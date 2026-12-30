@@ -1259,6 +1259,15 @@
 // pantalla de Recomendaciones IA abre CON la respuesta en la mano (el
 // toque espera a SusejingIA, y la pantalla de carga gana su botón
 // Reintentar: nunca más un «Pidiendo…» sin salida).
+// 0.8.13 «EL PINYIN QUE NADIE ADIVINA»: la lección de «Juese Daolü
+// Dou Shuo Wu Huang Tizhi Wudi»: AniList guarda los manhuas chinos
+// bajo su romanización y a veces lleva tonos. DOS cosas: (1) el
+// buscador de la sección AniList reintenta UNA vez con el título
+// PLANO (sin acentos ni tonos) cuando el título tal cual no dio nada
+// («Juese Daolü…» buscado tal cual podía quedar en cero); (2)
+// normTituloMD también aplana los tonos del pinyin, igual que AniTrack
+// 0.15.17, para que los calces de vinculación no fallen por un ü o un
+// ǔ.
 // 0.8.12 «EL VINCULADOR COMPLETO»: la vinculación a mano queda TODA
 // aquí (el formulario que se estrenó en la pantalla de AniTrack se
 // retira en su 0.15.16: ya vivía aquí y enseñaba los pares por la
@@ -1276,7 +1285,7 @@
 // el Registro cuenta qué se quedó lento. Y la IA lee los gustos de
 // VERDAD: favoritos, colecciones e historial (antes solo favoritos,
 // y quien guarda todo en colecciones recibía los populares de siempre).
-const VERSION = "0.8.12";
+const VERSION = "0.8.13";
 // v0.8.10 — espera larga por TROZOS: kino.sleep solo acepta 0..5000 ms,
 // así que las carreras de 8/12/20/40 s esperan en cuotas de 5 s (una
 // cuota que falle por límite ya no revienta la carrera entera).
@@ -13240,6 +13249,21 @@ async function alBuscar(q, page, order, conRuta, anadir, genero) {
   const page1 = Math.max(1, parseInt(page, 10) || 1);
   const j = await alJson(q, page1, ord, genero);
   let nuevos = alItemsDe(j);
+  // v0.8.13 — EL BUSCADOR QUE NO TEME A LOS TONOS: si la búsqueda con
+  // el título tal cual no dio nada y el título lleva acentos o tonos
+  // (el pinyin de AniList trae «Daolü», «Wǔ»…), se reintenta UNA vez
+  // con el título plano (sin acentos ni tonos) antes de rendirse: la
+  // lección de «Juese Daolü…» buscado tal cual y sin hallazgo.
+  if (q && !nuevos.length && page1 === 1) {
+    const qPlana = normTituloMD(q);
+    if (qPlana && qPlana !== String(q).toLowerCase().replace(/\s+/g, " ").trim()) {
+      try {
+        const jT = await alJson(qPlana, page1, ord, genero);
+        nuevos = alItemsDe(jT);
+        if (nuevos.length) log("al: 0 con el título tal cual, " + nuevos.length + " con el título sin tonos ni acentos");
+      } catch (e) { log("al sin tonos: " + ((e && e.message) || e)); }
+    }
+  }
   // v0.4.24 — los +18 existen: si el título pedido no apareció en la
   // búsqueda normal (que aparta los adultos), una segunda pasada SOLO
   // entre adultos trae únicamente los que calzan exacto con el título
@@ -14616,8 +14640,11 @@ function vincularTree() {
 // acentos, solo letras y números): el mismo criterio que usa
 // AniTrack para emparejar series.
 function normTituloMD(s) {
-  const conA = "áàäâãéèëêíìïîóòöôõúùüûñç";
-  const sinA = "aaaaaeeeeiiiiooooouuuunc";
+  // v0.8.13 — LOS TONOS DEL PINYIN (la lección de «Juese Daolü Dou
+  // Shuo Wu Huang Tizhi Wudi»: AniList guarda manhuas chinos con su
+  // romanización y a veces lleva tonos). Igual que AniTrack 0.15.17.
+  const conA = "áàäâãāăǎ" + "éèëêēĕě" + "íìïîīǐ" + "óòöôõōŏǒ" + "úùüûūŭǔ" + "ǖǘǚǜ" + "ñçńǹň";
+  const sinA = "aaaaaaaa" + "eeeeeee" + "iiiiii" + "oooooooo" + "uuuuuuu" + "uuuu" + "nncnn";
   const t = String(s || "").toLowerCase();
   let out = "";
   for (let i = 0; i < t.length; i++) {
