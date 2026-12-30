@@ -1259,6 +1259,16 @@
 // pantalla de Recomendaciones IA abre CON la respuesta en la mano (el
 // toque espera a SusejingIA, y la pantalla de carga gana su botón
 // Reintentar: nunca más un «Pidiendo…» sin salida).
+// 0.8.12 «EL VINCULADOR COMPLETO»: la vinculación a mano queda TODA
+// aquí (el formulario que se estrenó en la pantalla de AniTrack se
+// retira en su 0.15.16: ya vivía aquí y enseñaba los pares por la
+// puerta «aprender»). Y dos huecos cerrados en la búsqueda manual de
+// la pantalla de vincular: (1) usaba la búsqueda LIMPIA (sin +18)
+// mientras el flujo automático busca con +18 — un manhwa +18 jamás
+// salía al buscarlo a mano; ahora las dos usan buscarVincular. (2)
+// Si la fuente elegida no tiene la serie, MangaDex se prueba SOLO
+// una vez con el mismo título y sus resultados llegan etiquetados
+// «En MangaDex»: la más ancha sin cambiar la fuente a mano.
 // 0.8.11 «LA RESPUESTA RÁPIDA»: NINGÚN evento se pasa del presupuesto
 // de 20 s de Kino (la lección del «tumbó el plugin»: el armado de
 // «Para ti» corría 30-40 s y Kino derribaba la pantalla): todas las
@@ -1266,7 +1276,7 @@
 // el Registro cuenta qué se quedó lento. Y la IA lee los gustos de
 // VERDAD: favoritos, colecciones e historial (antes solo favoritos,
 // y quien guarda todo en colecciones recibía los populares de siempre).
-const VERSION = "0.8.11";
+const VERSION = "0.8.12";
 // v0.8.10 — espera larga por TROZOS: kino.sleep solo acepta 0..5000 ms,
 // así que las carreras de 8/12/20/40 s esperan en cuotas de 5 s (una
 // cuota que falle por límite ya no revienta la carrera entera).
@@ -11391,21 +11401,46 @@ export async function screenEvent(ev) {
       if (!q) return { toast: "Escribe el título tal como aparece en la fuente." };
       const f = fuentePorId(String(v.fuente || fuenteActiva().id));
       let results = [];
-      try { results = await buscarEnFuente(f, q); }
-      catch (e) {
-        return { toast: (e && e.userMessage) || ("No se pudo buscar en " + f.nombre + ".") };
+      let errorFuente = null;
+      // v0.8.12 — LA MISMA VARA QUE EL FLUJO AUTOMÁTICO: la búsqueda
+      // manual usaba buscarEnFuente (la LIMPIA, sin +18), mientras la
+      // automática usa buscarVincular (con +18): un manhwa +18 jamás
+      // aparecía al buscarlo a mano en la pantalla de vincular. Ahora
+      // las dos buscan igual.
+      try { results = await buscarVincular(f, q); }
+      catch (e) { errorFuente = (e && e.userMessage) || ("No se pudo buscar en " + f.nombre + "."); }
+      // v0.8.12 — RESPALDO MANGADEX: si la fuente elegida no la tiene
+      // (o ni respondió), MangaDex (el catálogo más ancho, +18
+      // incluidos) se prueba solo una vez con el mismo título y sus
+      // resultados llegan etiquetados «En MangaDex»: la persona no
+      // tiene que cambiar la fuente a mano para probar la más completa.
+      let extra = [];
+      if (!results.length && f.id !== "mangadex") {
+        try {
+          const md = await buscarVincular(fuentePorId("mangadex"), q);
+          for (let i = 0; i < md.length && i < 12; i++) {
+            md[i].fuente = "mangadex";
+            extra.push(md[i]);
+          }
+        } catch (e) { /* MangaDex no respondió: sigue sin resultados */ }
       }
       // v0.4.65 — la tarjeta dice su fuente también en la búsqueda
       // manual de la pantalla de vincular.
       for (let i = 0; i < results.length; i++) results[i].fuente = f.id;
+      results = results.concat(extra);
       v.q = q;
       v.res = results.slice(0, 30);
       v.fuente = f.id;
       if (!setJsonCache("vin", v)) return { toast: "El almacén del plugin está lleno: no pude guardar los resultados." };
+      if (!results.length && errorFuente) return { toast: errorFuente };
       return { state: { vinTk: Date.now() },
         toast: results.length
-          ? results.length + " resultados en " + f.nombre + ": toca la serie que lees para vincularla."
-          : "Sin resultados en " + f.nombre + ": prueba con otro título u otra fuente." };
+          ? (extra.length
+              ? (errorFuente
+                  ? f.nombre + " no respondió: te traje " + results.length + " de MangaDex — toca la serie que lees."
+                  : results.length + " resultados: los de " + f.nombre + " no salieron, así que te traje también MangaDex — toca la serie que lees.")
+              : results.length + " resultados en " + f.nombre + ": toca la serie que lees para vincularla.")
+          : "Sin resultados en " + f.nombre + (f.id === "mangadex" ? ": prueba con otro título." : " (probé también MangaDex): prueba con otro título.") };
 
     }
     if (name === "vinPick") {
