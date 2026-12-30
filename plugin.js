@@ -1304,7 +1304,20 @@
 // a catalogoSiguiente): el plugin no cargaba en Kino («le falta
 // screenEvent»). Esta versión restaura el export donde va y no toca
 // nada más.
-const VERSION = "0.8.15";
+// 0.8.16 «LA PÁGINA QUE REFRESCA»: el catálogo de LeerCapitulo se
+// repetía al cambiar de página: el sitio trae 30 series por página
+// pero la ventana era de 90, así que «Siguiente» caía de nuevo en las
+// de arriba. Ahora la PÁGINA de la pantalla es la PÁGINA DEL SITIO
+// (30 en el catálogo; en los rieles, las «marcas» de cada tanda que
+// trajo la fuente): «Siguiente» que pide al sitio salta directo a la
+// tanda nueva, sin repetir nada. Y exploración de las tres casas:
+// Mangas.in estrena Género/Estado/Tipo en su Catálogo completo (su
+// búsqueda avanzada real: POST /advSearchFilter con _token, opciones
+// refrescadas cada semana), ManhwaWeb gana el orden «Más leído»
+// (order_item=vistos, probado en vivo) y su «Lo más leído» ya pagina
+// por la biblioteca; los populares de ShadeManga son lista fija por
+// diseño de su API (sus recientes sí pagan, como siempre).
+const VERSION = "0.8.16";
 // v0.8.10 — espera larga por TROZOS: kino.sleep solo acepta 0..5000 ms,
 // así que las carreras de 8/12/20/40 s esperan en cuotas de 5 s (una
 // cuota que falle por límite ya no revienta la carrera entera).
@@ -1981,7 +1994,10 @@ const MW_GENEROS = [["", "Todos los géneros"],
   ["8", "Milf"]];
 // v0.4.42 — orden del catálogo: por defecto las obras nuevas de la
 // página (creacion), que es lo que enseña el sitio en «Nuevas Obras».
-const ORDEN_MW = [["", "Nuevas obras (como la página)"], ["num_chapter", "Más capítulos"], ["alfabetico", "A-Z"]];
+const ORDEN_MW = [["", "Nuevas obras (como la página)"], ["num_chapter", "Más capítulos"], ["alfabetico", "A-Z"],
+  // v0.8.16 — «vistos» verificado en vivo contra la API: la
+  // biblioteca ordenada por lo más leído del sitio.
+  ["vistos", "Más leído"]];
 
 // v0.4.42 — la biblioteca también acepta género y orden; el catálogo
 // pide «creacion» (las obras nuevas de la página) y los rieles de la
@@ -7631,8 +7647,140 @@ async function msBuscar(q) {
 // teléfono), las mismas tarjetas se sirven del catálogo público de
 // siempre (/manga-list, la página enlazada en el propio sitio) — sin
 // orden por visitas, pero de verdad.
+// v0.8.16 — LA BÚSQUEDA AVANZADA DE MANGAS.IN: su página
+// /advanced-search trae los filtros de verdad del catálogo (género,
+// estado y tipo) en selects categories[]/status[]/types[] — la misma
+// receta de la extensión de referencia de la casa: las opciones se
+// leen para los desplegables y el resultado filtrado se pide por POST
+// a /advSearchFilter con el _token fresco de la página (params, page,
+// _token). Sin filtros el catálogo sigue siendo la filterList de
+// siempre con su orden.
+function msOpcionesDe(html, campo) {
+  const h = String(html || "");
+  const sel = h.match(new RegExp("<select[^>]*name=[\"']" + campo + "\\[\\][\"'][^>]*>([\\s\\S]*?)</select>", "i"));
+  if (!sel) return [];
+  const out = [];
+  const re = /<option[^>]*value=["']([^"']*)["'][^>]*>([\s\S]*?)<\/option>/gi;
+  let m;
+  while ((m = re.exec(sel[1]))) {
+    const v = m[1].trim();
+    const t = clean(String(m[2]).replace(/<[^>]*>/g, " "));
+    if (v && t && t.toLowerCase() !== "any" && t.toLowerCase() !== "cualquiera") out.push([v, t]);
+  }
+  return out;
+}
+
+// Las opciones guardadas (una semana de vida) para los desplegables.
+function msGuardarOpciones(html) {
+  const cats = msOpcionesDe(html, "categories");
+  const estados = msOpcionesDe(html, "status");
+  const tipos = msOpcionesDe(html, "types");
+  if (cats.length || estados.length || tipos.length) {
+    setJson("msCats", { ts: Date.now(), cats: cats, estados: estados, tipos: tipos });
+    log("MS opciones adv guardadas: " + cats.length + " géneros, " + estados.length + " estados, " + tipos.length + " tipos");
+    return true;
+  }
+  return false;
+}
+
+function msOpciones() {
+  const c = getJson("msCats", null);
+  return (c && typeof c === "object") ? c : { ts: 0, cats: [], estados: [], tipos: [] };
+}
+
+function msGeneros() {
+  const base = [["", "Todos los géneros"]];
+  const c = msOpciones();
+  for (let i = 0; i < (c.cats || []).length && i < 80; i++) base.push([c.cats[i][0], c.cats[i][1]]);
+  return base;
+}
+
+function msEstados() {
+  const base = [["", "Cualquier estado"]];
+  const c = msOpciones();
+  for (let i = 0; i < (c.estados || []).length && i < 40; i++) base.push([c.estados[i][0], c.estados[i][1]]);
+  return base;
+}
+
+function msTipos() {
+  const base = [["", "Cualquier tipo"]];
+  const c = msOpciones();
+  for (let i = 0; i < (c.tipos || []).length && i < 40; i++) base.push([c.tipos[i][0], c.tipos[i][1]]);
+  return base;
+}
+
+// Cabeceras de la casa para el POST de la búsqueda avanzada: las
+// mismas de getHtmlDe (movil, referer y la galleta de acceso si la
+// hay, amarrada a su User-Agent).
+function msHdrsAdv() {
+  const f = fuentePorId("mangasin");
+  const hdrs = { Accept: "text/html", "Accept-Language": "es-419,es;q=0.9",
+    "User-Agent": UA_MOVIL, Referer: f.base + "/" };
+  const g = getJson("msCookies", null);
+  if (g && typeof g === "object") {
+    const par = [];
+    for (const k in g) if (g[k]) par.push(k + "=" + g[k]);
+    if (par.length) {
+      hdrs.Cookie = par.join("; ");
+      const ua = getJson("msUA", "");
+      if (ua) hdrs["User-Agent"] = ua;
+    }
+  }
+  return hdrs;
+}
+
+// El catálogo FILTRADO de Mangas.in: POST a /advSearchFilter con los
+// filtros elegidos y el _token fresco de /advanced-search (el token
+// vive poco: se pide en cada búsqueda, como hace la extensión de
+// referencia). La respuesta es la misma lista de tarjetas de siempre.
+async function msAdvSearch(cat, page1) {
+  const f = fuentePorId("mangasin");
+  const html = await getHtmlDe(f, "/advanced-search");
+  const tm = String(html || "").match(/['_"]_token['"]\s*:\s*['"]([0-9A-Za-z]+)['"]/);
+  if (!tm) {
+    throw kino.error("network", "sin _token", {
+      userMessage: "Mangas.in no entregó su página de búsqueda avanzada: prueba en un rato." });
+  }
+  // Las opciones se refrescan al vuelo (la página ya está en la mano).
+  try { msGuardarOpciones(html); } catch (e) { log("MS opciones adv: " + ((e && e.message) || e)); }
+  // El «params» del POST: los filtros elegidos, codificados como query.
+  let params = "";
+  if (cat && cat.genre) params += (params ? "&" : "") + "categories%5B%5D=" + encodeURIComponent(cat.genre);
+  if (cat && cat.status) params += (params ? "&" : "") + "status%5B%5D=" + encodeURIComponent(cat.status);
+  if (cat && cat.type) params += (params ? "&" : "") + "types%5B%5D=" + encodeURIComponent(cat.type);
+  const r = await kino.fetch(f.base + "/advSearchFilter", {
+    method: "POST",
+    headers: msHdrsAdv(),
+    body: { form: { params: params, page: String(page1 || 1), _token: tm[1] } },
+  });
+  if (!r.ok) {
+    log("MS advSearchFilter → HTTP " + r.status);
+    throw kino.error("network", "HTTP " + r.status, {
+      userMessage: "Mangas.in no quiso filtrar el catálogo ahora (HTTP " + r.status + "). Prueba en un rato." });
+  }
+  const cuerpo = await r.text();
+  log("MS advSearchFilter ok: " + cuerpo.length + " chars");
+  const items = msCards(cuerpo, CAT_POR_PAG);
+  return { items: items, mas: items.length > 0 };
+}
+
 async function msCatalog(cat, page1) {
   const f = fuentePorId("mangasin");
+  // v0.8.16 — con un filtro puesto (género, estado o tipo) el catálogo
+  // viaja por la BÚSQUEDA AVANZADA de la casa; sin filtros sigue
+  // siendo la filterList de siempre con su orden.
+  if (cat && (cat.genre || cat.status || cat.type)) return await msAdvSearch(cat, page1);
+  // v0.8.16 — las opciones de los desplegables se refrescan solas
+  // (una semana de vida): se piden de la página de búsqueda avanzada
+  // solo cuando hace falta, sin ventanita (falla blanda: si la página
+  // no llega, el catálogo abre igual y los desplegables esperan).
+  try {
+    const c = msOpciones();
+    if (!c.ts || Date.now() - c.ts > 604800000) {
+      const h = await getHtmlDe(f, "/advanced-search");
+      msGuardarOpciones(h);
+    }
+  } catch (e) { log("MS opciones adv (catálogo): " + ((e && e.message) || e)); }
   const orden = (cat && cat.order) === "name" ? "name" : "views";
 
   // v0.4.19 — el catálogo rescatado en la ventanita se guarda 30 min:
@@ -8465,7 +8613,9 @@ async function home18Tree() {
   recientes = recientes.filter((x) => (!vr18[x.url] && (vr18[x.url] = 1)));
   const guardarRiel18 = function (key, obj) {
     try {
-      if (!setJsonCache("riel:" + key, obj)) log("riel " + key + " sin guardar: almacén lleno");
+      // v0.8.16 — igual que los rieles de la portada: nacen con su
+      // primera marca y su página de vista en 1.
+      if (!setJsonCache("riel:" + key, Object.assign({ marcas: [0], vpag: 1 }, obj))) log("riel " + key + " sin guardar: almacén lleno");
     } catch (e) { log("riel " + key + " sin guardar: " + ((e && e.message) || e)); }
   };
   // v0.4.110 — los rieles 18+ se guardan con mas:true donde la casa
@@ -8838,7 +8988,9 @@ async function homeTree() {
     try { recientes = mwUltimos(await mwGet("/latest/new-manhwa"), 20); } catch (e) { log("MW home caps: " + ((e && e.message) || e)); }
     // v0.4.60 — «Nuevas obras» sí tiene más páginas: la biblioteca del
     // sitio ordenada por creación (el mismo orden de esta portada).
-    // «Nuevos capítulos» y «Lo más leído» siguen siendo listas fijas.
+    // «Nuevos capítulos» sigue siendo lista fija; «Lo más leído» ya
+    // pagina (v0.8.16: la biblioteca con order_item=vistos, probado
+    // en vivo contra la API).
     masPop = populares.length > 0; masRec = false;
     // v0.4.29 — portadas de verdad: se bajan con presentación y se
     // guardan convertidas para el dibujado (caída suave si el muro las
@@ -9110,7 +9262,9 @@ async function homeTree() {
   // fuente tiene otra página de ESA sección.
   const guardarRiel = function (key, obj) {
     try {
-      if (!setJsonCache("riel:" + key, obj)) log("riel " + key + " sin guardar: almacén lleno");
+      // v0.8.16 — cada riel nace con su primera marca (la página 1 del
+      // sitio empieza en 0) y su página de vista en 1.
+      if (!setJsonCache("riel:" + key, Object.assign({ marcas: [0], vpag: 1 }, obj))) log("riel " + key + " sin guardar: almacén lleno");
     } catch (e) { log("riel " + key + " sin guardar: " + ((e && e.message) || e)); }
   };
   if (populares.length) guardarRiel("railPop", { f: f.id, tit: titPop, titEn: titPopEn,
@@ -9118,7 +9272,7 @@ async function homeTree() {
   if (recientes.length) guardarRiel("railRec", { f: f.id, tit: titRec, titEn: titRecEn,
     via: "", items: recientes, page: 1, mas: masRec, start: 0 });
   if (actualizados.length) guardarRiel("railUpd", { f: f.id, tit: titUpd, titEn: titUpdEn,
-    via: "", items: actualizados, page: 1, mas: f.id === "mangaoni", start: 0 });
+    via: "", items: actualizados, page: 1, mas: f.id === "mangaoni" || f.id === "manhwaweb", start: 0 });
   if (hTodos.length) guardarRiel("railHist", { f: "hist", tit: "Seguir leyendo",
     titEn: "Keep reading", items: hTodos, page: 1, mas: false, start: 0 });
   // v0.4.90 — el lote completo de «Lo que sigo» también deja su riel:
@@ -10198,19 +10352,29 @@ function catalogTree(c) {
   // v0.4.112 — el catálogo también viste a las fuentes 18+ (c.f).
   const f = (c.f && esFuente18(c.f)) ? fuente18PorId(c.f) : fuentePorId(c.f || "leercapitulo");
   const todos = Array.isArray(c.items) ? c.items : [];
-  // v0.8.14 — la ventana del catálogo también se vuelve PÁGINA
-  // (alineada a CAT_TOPE) con su fila «‹ Anterior / Página N /
-  // Siguiente ›» gemela de la del buscador.
-  const start = Math.floor(Math.max(0, parseInt(c.start, 10) || 0) / CAT_TOPE) * CAT_TOPE;
+  // v0.8.16 — LA PÁGINA QUE REFRESCA: la lección de la 0.8.14 en el
+  // teléfono — el sitio trae CAT_POR_PAG (30) series por página pero
+  // la ventana era de CAT_TOPE (90): tras «Siguiente» el salto caía
+  // en floor(prev/90)*90 = 0 y la vista VOLVÍA A MOSTRAR las mismas
+  // series de arriba («no está refrescando»). Ahora la PÁGINA de la
+  // pantalla es la PÁGINA DEL SITIO: la N enseña las series
+  // [(N-1)*30 .. N*30) de lo acumulado — «Siguiente» que pide al
+  // sitio salta DIRECTO a la tanda recién traída, sin repetir nada.
+  const vpagBruto = Math.max(1, parseInt(c.vpag, 10) || 0 ||
+    Math.floor(Math.max(0, parseInt(c.start, 10) || 0) / CAT_POR_PAG) + 1);
+  const vpag = todos.length
+    ? Math.min(Math.max(1, vpagBruto), Math.max(1, Math.ceil(todos.length / CAT_POR_PAG)))
+    : 1;
+  const start = (vpag - 1) * CAT_POR_PAG;
   // v0.4.29 — las portadas MW de la ventana visible se cambian por
   // sus copias locales (si ya están en el almacén).
-  const items = decoraNueva(todos.slice(start, start + CAT_TOPE));
+  const items = decoraNueva(todos.slice(start, start + CAT_POR_PAG));
   const total = parseInt(String(c.totalTxt || "").replace(/[^0-9]/g, ""), 10) || 0;
   const hayMas = c.mas === undefined || c.mas === null
     ? (todos.length < total)
     : !!c.mas;
-  const pagCat = Math.floor(start / CAT_TOPE) + 1;
-  const hayNextCat = start + CAT_TOPE < todos.length || hayMas;
+  const pagCat = vpag;
+  const hayNextCat = start + CAT_POR_PAG < todos.length || hayMas;
   let drops = [];
   if (f.id === "lectorxd") {
     drops = [
@@ -10230,7 +10394,17 @@ function catalogTree(c) {
   } else if (f.id === "mangaoni") {
     drops = [catDrop("Orden", "catOrder", ORDEN_MO, c.order, "catOrder")];
   } else if (f.id === "mangasin") {
-    drops = [catDrop("Orden", "catOrder", ORDEN_MS, c.order, "catOrder")];
+    // v0.8.16 — el Catálogo completo de Mangas.in con los filtros de
+    // su búsqueda avanzada (género, estado y tipo, leídos de
+    // /advanced-search) más el orden de siempre para la lista sin
+    // filtros. Si las opciones aún no llegaron (sitio cerrado), solo
+    // el Orden: los desplegables aparecen al primer refresco.
+    const mc = msOpciones();
+    drops = [];
+    if ((mc.cats || []).length) drops.push(catDrop("Género", "catGenre", msGeneros(), c.genre, "catGenre"));
+    if ((mc.estados || []).length) drops.push(catDrop("Estado", "catStatus", msEstados(), c.status, "catStatus"));
+    if ((mc.tipos || []).length) drops.push(catDrop("Tipo", "catType", msTipos(), c.type, "catType"));
+    drops.push(catDrop("Orden", "catOrder", ORDEN_MS, c.order, "catOrder"));
   } else if (f.id === "mangaball") {
     drops = [catDrop("Orden", "catOrder", ORDEN_MB, c.order, "catOrder")];
   } else if (f.id === "shademanga") {
@@ -10295,7 +10469,7 @@ function catalogTree(c) {
         items.length ? gridOf(items, VACIO_SERIES) :
           { type: "Text", text: "Sin resultados con estos filtros.",
             textEn: "No results with these filters.", color: "muted", padding: 16 },
-        items.length && (todos.length > CAT_TOPE || start > 0) ?
+        items.length && (todos.length > CAT_POR_PAG || start > 0) ?
           { type: "Text", text: "Mostrando " + (start + 1) + "–" + (start + items.length) + " de " +
               (c.totalTxt || todos.length + " series") + ".",
             textEn: "Showing " + (start + 1) + "–" + (start + items.length) + ".",
@@ -10315,7 +10489,7 @@ function catalogTree(c) {
             hayNextCat ? { type: "ElevatedButton", key: "catNext", icon: "arrow_forward",
               labelText: "Siguiente", labelTextEn: "Next", onPressed: "catNext" } : null,
           ].filter(Boolean) } : null,
-        !hayMas && start + CAT_TOPE >= todos.length ? { type: "Text",
+        !hayMas && start + CAT_POR_PAG >= todos.length ? { type: "Text",
           text: "Es todo el catálogo que esta fuente trae.",
           textEn: "This is all this catalog has.", style: "caption", color: "muted", padding: 16 } : null,
       ].filter(Boolean) }] },
@@ -10428,16 +10602,16 @@ async function cargarCatalogo(cat, page, conRuta) {
   }
   if (mas === undefined || mas === null) mas = nuevos.length > 0 && !sinNuevas;
   const capLleno = sinNuevas && nuevos.length > 0 && items.length >= CAT_ALMACEN;
-  // v0.8.14 — la ventana salta a la PÁGINA donde empieza lo nuevo
-  // (alineada a CAT_TOPE): tras «Siguiente» que pide al sitio, la
-  // vista muestra la primera tanda con series frescas; «‹ Anterior»
-  // recorre las más viejas.
-  const start = Math.min(Math.max(0, Math.floor(prev.length / CAT_TOPE) * CAT_TOPE),
+  // v0.8.16 — la vista salta a la PÁGINA DEL SITIO recién traída: tras
+  // un «Siguiente» que pide al sitio, la pantalla muestra la tanda
+  // nueva de una (las series [(page1-1)*30 .. page1*30) del acumulado);
+  // «‹ Anterior» recorre las más viejas ya guardadas.
+  const start = Math.min(Math.max(0, (page1 - 1) * CAT_POR_PAG),
     Math.max(0, items.length - 1));
   // v0.4.4 — con el guardián del almacén; si no se puede guardar, se
   // avisa y NO se abre la pantalla (antes quedaba "cargando" para
   // siempre o el botón "Cargar más" fingía que no pasaba nada).
-  const catOk = setJsonCache("cat", { f: f.id, items: items, start: start, page: page1, genre: cat.genre || "",
+  const catOk = setJsonCache("cat", { f: f.id, items: items, start: start, vpag: page1, page: page1, genre: cat.genre || "",
     type: cat.type || "", status: cat.status || "", order: cat.order || "", demo: cat.demo || "",
     idi: cat.idi || "", totalTxt: totalTxt,
     mas: mas === undefined ? null : mas, lleno: capLleno ? 1 : 0,
@@ -10480,17 +10654,30 @@ function rielTree(key) {
   for (let i = 0; i < FUENTES18.length; i++) if (FUENTES18[i].id === r.f) f = FUENTES18[i];
   if (!f) f = fuentePorId(r.f || "leercapitulo");
   const todos = r.items;
-  // v0.8.14 — la ventana del riel se vuelve PÁGINA de RIEL_TOPE: el
-  // start se alinea a la cuadrícula de páginas (los rieles viejos
-  // guardados podían traer un start salteado del «Cargar más» de
-  // antes) y la fila «‹ Anterior / Página N / Siguiente ›» es gemela
-  // de la del buscador.
-  const start = Math.floor(Math.max(0, parseInt(r.start, 10) || 0) / RIEL_TOPE) * RIEL_TOPE;
-  // v0.4.29 — la ventana visible se dibuja con las portadas MW ya
-  // convertidas (copias locales del almacén, sin red).
-  const items = decoraNueva(todos.slice(start, start + RIEL_TOPE));
-  const pag = Math.floor(start / RIEL_TOPE) + 1;
-  const hayNextLocal = start + RIEL_TOPE < todos.length;
+  // v0.8.16 — LA PÁGINA QUE REFRESCA también en los rieles: cada
+  // página de la pantalla es una PÁGINA DEL SITIO (las «marcas»
+  // guardan dónde empieza cada tanda que trajo la fuente: 20 de
+  // MangaDex, 30 de LectorXd…). «Siguiente» que pide al sitio salta
+  // DIRECTO a la tanda nueva: nada de volver a mostrar las de arriba.
+  // Los rieles sin paginación del sitio (historial, «Lo que sigo»,
+  // «Series añadidas») y los rieles viejos cacheados pagan en ventanas
+  // de RIEL_TOPE, hasta donde lleguen.
+  let marcas = Array.isArray(r.marcas) && r.marcas.length ? r.marcas.filter(function (m) {
+    return typeof m === "number" && m >= 0;
+  }) : [];
+  if (!marcas.length || !r.mas) {
+    marcas = [];
+    for (let i = 0; i < todos.length; i += RIEL_TOPE) marcas.push(i);
+    if (!marcas.length) marcas = [0];
+  }
+  let vpag = Math.max(1, parseInt(r.vpag, 10) || 0 ||
+    Math.floor(Math.max(0, parseInt(r.start, 10) || 0) / RIEL_TOPE) + 1);
+  vpag = Math.min(Math.max(1, vpag), marcas.length);
+  const start = marcas[vpag - 1];
+  const fin = vpag < marcas.length ? Math.min(marcas[vpag], start + 60) : todos.length;
+  const items = decoraNueva(todos.slice(start, fin));
+  const pag = vpag;
+  const hayNextLocal = vpag < marcas.length;
   const hayNext = hayNextLocal || !!r.mas;
   const cuantos = todos.length + (todos.length === 1 ? " serie" : " series") +
     (r.f === "hist" || r.f === "sigo" ? "" : " · " + f.nombre);
@@ -10649,6 +10836,14 @@ async function cargarRiel(key) {
       // pidiendo tandas de capítulos más viejos.
       if (f.id === "mangaoni") {
         nuevos = moCards(await getHtmlDe(f, "/recientes?p=" + page), 40);
+      } else if (f.id === "manhwaweb") {
+        // v0.8.16 — «Lo más leído de ManhwaWeb» ya no es lista fija:
+        // la biblioteca del sitio ordenada por vistos pagina de
+        // verdad (order_item=vistos, probado en vivo; la API es
+        // 0-based como el catálogo) y las portadas nuevas se guardan
+        // para el muro, como en los demás rieles de la casa.
+        nuevos = mwCards(await mwGet(mwLib("", "", "", page - 1, "", "vistos")), 30);
+        try { await mwPrecarga(nuevos, 8); } catch (e) { log("MW portadas riel upd: " + ((e && e.message) || e)); }
       }
     }
   } catch (e) {
@@ -10665,14 +10860,15 @@ async function cargarRiel(key) {
     return { state: { rielTk: Date.now() }, toast: "No quedan más en esta sección." };
   }
   const items = r.items.concat(frescos).slice(0, 120);
-  // v0.8.14 — tras pedir la siguiente página, la vista salta a la
-  // PÁGINA donde empieza lo nuevo (ventana alineada a RIEL_TOPE, el
-  // patrón del catálogo): «Siguiente» siempre deja a la vista series
-  // nuevas, no el final a ciegas.
-  const start = Math.min(Math.max(0, Math.floor(r.items.length / RIEL_TOPE) * RIEL_TOPE),
-    Math.max(0, items.length - 1));
+  // v0.8.16 — tras pedir la siguiente página del sitio, la vista salta
+  // a ESA página: la marca nueva dice dónde empieza la tanda recién
+  // traída (una página del sitio por página de la pantalla, sin
+  // repetir las de arriba) y vpag apunta a ella.
+  const marcas = (Array.isArray(r.marcas) && r.marcas.length ? r.marcas.slice() : [0])
+    .concat([Math.min(r.items.length, items.length - 1)]);
   const ok = setJsonCache("riel:" + key, { f: r.f, tit: r.tit, titEn: r.titEn, via: r.via || "",
-    items: items, page: page, mas: true, start: start });
+    items: items, page: page, mas: true, marcas: marcas,
+    vpag: marcas.length, start: marcas[marcas.length - 1] });
   if (!ok) return { toast: "El almacén del plugin está lleno: no pude guardar más." };
   log("riel " + key + " pág " + page + ": +" + frescos.length + " → " + items.length + " series");
   return { state: { rielTk: Date.now() } };
@@ -11399,7 +11595,7 @@ export async function screenEvent(ev) {
       if (!r) {
         return { toast: "Esa sección ya no está: vuelve al Inicio y toca «Ver más» otra vez." };
       }
-      if (Array.isArray(r.items)) setJsonCache("riel:" + key, Object.assign({}, r, { start: 0 }));
+      if (Array.isArray(r.items)) setJsonCache("riel:" + key, Object.assign({}, r, { start: 0, vpag: 1 }));
       return { route: { push: "riel", params: { key: key } } };
     }
     if (name === "rielMas") return await cargarRiel(String(ev.arg || ""));
@@ -11680,41 +11876,57 @@ export async function screenEvent(ev) {
     }
     if (name === "catMore") return await catalogoSiguiente();
     if (name === "catPrev" || name === "catNext") {
-      // v0.8.14 — paginación del catálogo: «Anterior»/«Siguiente» por
-      // lo ya cargado mueven la PÁGINA sin red (instantáneo); al
-      // acabarse lo cargado, «Siguiente» pide la siguiente página del
-      // sitio (la acción del viejo «Cargar más»).
+      // v0.8.16 — paginación del catálogo por PÁGINAS DEL SITIO
+      // (CAT_POR_PAG por página): «Anterior»/«Siguiente» por lo ya
+      // cargado mueven la página sin red (instantáneo); al acabarse lo
+      // cargado, «Siguiente» pide la siguiente página del sitio y salta
+      // a la tanda nueva (nada de repetir las de arriba).
       const c = getJson("cat", null);
       if (!c || !Array.isArray(c.items) || !c.items.length) return null;
-      const start = Math.floor(Math.max(0, parseInt(c.start, 10) || 0) / CAT_TOPE) * CAT_TOPE;
+      const vpag = Math.max(1, parseInt(c.vpag, 10) || 0 ||
+        Math.floor(Math.max(0, parseInt(c.start, 10) || 0) / CAT_POR_PAG) + 1);
       if (name === "catPrev") {
-        if (start <= 0) return null;
-        setJsonCache("cat", Object.assign({}, c, { start: Math.max(0, start - CAT_TOPE) }));
+        if (vpag <= 1) return null;
+        const ns = (vpag - 2) * CAT_POR_PAG;
+        setJsonCache("cat", Object.assign({}, c, { vpag: vpag - 1, start: ns }));
         return { state: { catTk: Date.now() } };
       }
-      if (start + CAT_TOPE < c.items.length) {
-        setJsonCache("cat", Object.assign({}, c, { start: start + CAT_TOPE }));
+      if (vpag * CAT_POR_PAG < c.items.length) {
+        const ns = vpag * CAT_POR_PAG;
+        setJsonCache("cat", Object.assign({}, c, { vpag: vpag + 1, start: ns }));
         return { state: { catTk: Date.now() } };
       }
       return await catalogoSiguiente();
     }
     if (name === "rielPrev" || name === "rielNext") {
-      // v0.8.14 — paginación de la pantalla «Ver más»: «Anterior» y
-      // «Siguiente» por lo ya cargado mueven la PÁGINA sin red
-      // (instantáneo); al llegarse al final de lo cargado,
-      // «Siguiente» pide la siguiente página del sitio (cargarRiel
-      // decide y avisa si la fuente ya no tiene más).
+      // v0.8.16 — paginación de la pantalla «Ver más» por PÁGINAS DEL
+      // SITIO (las «marcas» del riel): «Anterior» y «Siguiente» por lo
+      // ya cargado mueven la página sin red (instantáneo); al
+      // llegarse al final de lo cargado, «Siguiente» pide la siguiente
+      // página del sitio y salta a la tanda nueva (cargarRiel decide y
+      // avisa si la fuente ya no tiene más).
       const rkey = String(ev.arg || "");
       const r = getJson("riel:" + rkey, null);
       if (!r || !Array.isArray(r.items) || !r.items.length) return null;
-      const start = Math.floor(Math.max(0, parseInt(r.start, 10) || 0) / RIEL_TOPE) * RIEL_TOPE;
+      let marcas = Array.isArray(r.marcas) && r.marcas.length ? r.marcas.filter(function (m) {
+        return typeof m === "number" && m >= 0;
+      }) : [];
+      if (!marcas.length || !r.mas) {
+        marcas = [];
+        for (let i = 0; i < r.items.length; i += RIEL_TOPE) marcas.push(i);
+        if (!marcas.length) marcas = [0];
+      }
+      const vpag = Math.min(Math.max(1, parseInt(r.vpag, 10) || 0 ||
+        Math.floor(Math.max(0, parseInt(r.start, 10) || 0) / RIEL_TOPE) + 1), marcas.length);
       if (name === "rielPrev") {
-        if (start <= 0) return null;
-        setJsonCache("riel:" + rkey, Object.assign({}, r, { start: Math.max(0, start - RIEL_TOPE) }));
+        if (vpag <= 1) return null;
+        const ns = Math.max(0, marcas[vpag - 2]);
+        setJsonCache("riel:" + rkey, Object.assign({}, r, { vpag: vpag - 1, start: ns }));
         return { state: { rielTk: Date.now() } };
       }
-      if (start + RIEL_TOPE < r.items.length) {
-        setJsonCache("riel:" + rkey, Object.assign({}, r, { start: start + RIEL_TOPE }));
+      if (vpag < marcas.length) {
+        const ns = marcas[vpag];
+        setJsonCache("riel:" + rkey, Object.assign({}, r, { vpag: vpag + 1, start: ns }));
         return { state: { rielTk: Date.now() } };
       }
       return await cargarRiel(rkey);
