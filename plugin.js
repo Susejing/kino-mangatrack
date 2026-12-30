@@ -1317,7 +1317,26 @@
 // (order_item=vistos, probado en vivo) y su «Lo más leído» ya pagina
 // por la biblioteca; los populares de ShadeManga son lista fija por
 // diseño de su API (sus recientes sí pagan, como siempre).
-const VERSION = "0.8.16";
+// 0.8.17 «ZONATMO Y EL SALTO DEL FEED»: tres curas del teléfono y la
+// décima fuente. (1) Los desplegables de Género/Estado/Tipo de
+// Mangas.in nunca llegaban porque su página de búsqueda avanzada cae
+// en la revisión de Cloudflare cuando se pide directa: ahora viaja
+// con el mismo respaldo del catálogo (la ventanita de rescate la
+// abre, la persona pasa la revisión una vez y las opciones quedan
+// guardadas una semana). (2) Los rieles que «seguían sin mostrar
+// todo»: «Actualizados de Mangas.in» y «Series añadidas» de
+// LeerCapitulo continúan por el catálogo/feed del sitio, las
+// populares de Mangas.in y LeerCapitulo también, y los feeds que
+// repiten series ya no mueren a la segunda página: si una tanda no
+// trae nada nuevo, se SALTA a la siguiente página del sitio (hasta 3
+// saltos) antes de declarar el fin. (3) ZONATMO (zonatmo.to), la casa
+// ORIGINAL de las que dicen «TMO» (la que fue TuMangaOnline;
+// lectortmo, zonatmo.org y zonatmo.net son clones): estrenó API JSON
+// en /wp-api/api con populares del mes, listado con filtros, ficha,
+// capítulos paginados y lector por cdn.zonatmo.to — su lado SFW
+// (erotic=0, como MangaOni con adulto=false; el +18 de la casa sigue
+// en TMOHentai).
+const VERSION = "0.8.17";
 // v0.8.10 — espera larga por TROZOS: kino.sleep solo acepta 0..5000 ms,
 // así que las carreras de 8/12/20/40 s esperan en cuotas de 5 s (una
 // cuota que falle por límite ya no revienta la carrera entera).
@@ -1458,6 +1477,11 @@ const FUENTES = [
   // verificada en vivo). La web tiene front de login con verificación
   // anti-bot, PERO su API responde abierta: ni muro ni ventanita.
   { id: "shademanga", nombre: "ShadeManga", base: "https://shademanga.com" },
+  // v0.8.17 — la décima fuente: ZonaTMO, la casa ORIGINAL (la que fue
+  // TuMangaOnline; los demás dominios son clones). Su API JSON vive en
+  // /wp-api/api (receta de la extensión oficial multisrc zonatmo de
+  // keiyoushi) y sus páginas se sirven de cdn.zonatmo.to.
+  { id: "zonatmo", nombre: "ZonaTMO", base: "https://zonatmo.to" },
 ];
 
 // v0.4.105 — LA SECCIÓN 18+ (petición del 29 nov, con la captura de la
@@ -1596,6 +1620,9 @@ function fuenteDeUrl(url) {
   // exclusivo, sin choque con /ms/ de Mangas.in.
   if (/^[/]sm[/]t[/][^/]+$/.test(u)) return fuentePorId("shademanga");
   if (/^[/]sm[/]x[/][^/]+$/.test(u)) return fuentePorId("shademanga");
+  // ZonaTMO: series en /zt/manga/<slug>/ y capítulos en
+  // /zt/manga/<slug>/<capSlug>/ (el prefijo /zt/ es exclusivo).
+  if (/^[/]zt[/]manga[/][^/]+(?:[/][^/]+)?[/]?$/.test(u)) return fuentePorId("zonatmo");
   // v0.4.105 — las 18+: Hitomi /hn/g/<gid>, TMOHentai /th/<ruta>,
   // NHentai /nn/g/<gid>/<token>/ y ExHentai /ex/g/<gid>/<token>/
   // (prefijos exclusivos, sin choque con las fuentes normales).
@@ -3337,6 +3364,225 @@ async function thImages(url) {
   return out;
 }
 
+// ------------------------------------------------ ZonaTMO (zt)
+// v0.8.17 — LA DÉCIMA FUENTE: ZonaTMO (zonatmo.to), la casa ORIGINAL
+// (la que fue TuMangaOnline; lectortmo.online, zonatmo.org y zonatmo.net
+// son clones — lo delatan sus propias páginas y las issues de keiyoushi:
+// la oficial vive hoy en zonatmo.to). Estrenó plataforma nueva: una API
+// JSON en /wp-api/api (receta de la extensión oficial multisrc «zonatmo»
+// de keiyoushi): tops/views/month (populares), listing/manga (con
+// orderBy y filtros genres[]/type[]/demography[]/status[]/erotic),
+// single/manga/<slug> (ficha), single/manga/<slug>/chapters?page=N
+// (capítulos paginados) y single/manga/<slug>/<capSlug> (el lector
+// devuelve {chapter:{jit, images}} y las páginas se sirven de
+// cdn.zonatmo.to/manga/<jit>/<archivo>). El +18 de la casa sigue en
+// TMOHentai (la sección 18+ de siempre); aquí entra su lado SFW
+// (erotic=0 en el listado, como MangaOni con adulto=false).
+const ZT_BASE = "https://zonatmo.to";
+
+// Los identificadores de la casa (la extensión oficial los lista
+// completos; el sitio tiene algunos términos con dos ids — se usa uno).
+const ZT_TIPO_NOMBRE = { 14: "Manga", 87: "Manhwa", 31: "Manhua", 207: "Doujinshi",
+  976: "OEL", 12312: "One shot", 214: "Novela" };
+const ZT_TIPOS = [["", "Cualquier tipo"], ["14", "Manga"], ["87", "Manhwa"], ["31", "Manhua"],
+  ["12312", "One shot"], ["976", "OEL"], ["214", "Novela"], ["207", "Doujinshi"]];
+const ZT_DEMO = [["", "Cualquiera"], ["13", "Shounen"], ["20", "Shoujo"], ["45", "Seinen"],
+  ["55", "Josei"], ["633", "Kodomo"]];
+const ZT_ESTADOS = [["", "Cualquier estado"], ["12", "Publicándose"], ["19", "Finalizado"],
+  ["174", "Pausado"], ["198", "Cancelado"]];
+const ZT_GENEROS = [["", "Todos los géneros"], ["2", "Acción"], ["3", "Aventura"], ["4", "Comedia"],
+  ["15", "Drama"], ["16", "Romance"], ["5", "Fantasia"], ["21", "Ciencia Ficción"], ["7", "Sobrenatural"],
+  ["36", "Psicológico"], ["8", "Harem"], ["6", "Magia"], ["23", "Vida Escolar"], ["32", "Ecchi"],
+  ["26", "Artes Marciales"], ["40", "Misterio"], ["46", "Tragedia"], ["82", "Horror"], ["88", "Demonios"],
+  ["99", "Samurái"], ["103", "Boys Love"], ["22", "Girls Love"], ["33", "Recuentos de la vida"],
+  ["37", "Deporte"], ["60", "Reencarnación"], ["147", "Realidad"], ["116", "Superpoderes"],
+  ["112", "Supervivencia"], ["144", "Mecha"], ["49", "Thriller"], ["181", "Gore"], ["183", "Género Bender"],
+  ["342", "Militar"], ["1109", "Guerra"], ["81", "Historia"], ["1027", "Familia"], ["219", "Niños"],
+  ["141", "Oeste"], ["111", "Policiaco"], ["41", "Crimen"], ["6198", "Animación"], ["861", "Apocalíptico"],
+  ["356", "Ciberpunk"], ["27", "Realidad Virtual"], ["12915", "Academia"], ["12895", "Isekai"],
+  ["12867", "Cultivo"], ["12868", "Sistema de Niveles"], ["12918", "Primer amor"], ["12921", "Universidad"],
+  ["12923", "Amigos de la infancia"], ["12925", "Amigos con derechos"], ["12926", "Hombres lobo"],
+  ["12891", "Venganza"], ["12892", "Historias cortas"], ["1168", "Extranjero"], ["820", "Parodia"],
+  ["470", "Telenovela"], ["403", "Musica"], ["1464", "Traps"], ["345", "Vampiros"]];
+// El listado ordena por orderBy (order asc/desc): los recién
+// actualizados son el orden por defecto de la casa.
+const ORDEN_ZT = [["", "Actualizados (como la página)"], ["manga_id", "Añadidos"],
+  ["score", "Puntuación"], ["title", "A-Z"], ["total_chapters", "Más capítulos"],
+  ["year_start", "Año de inicio"], ["year_end", "Año de fin"]];
+
+// El JSON de la casa: todo viaja envuelto en {data: …} y las listas
+// traen {items: […], pagination: {has_next, total_pages}}.
+async function ztJson(ruta) {
+  const r = await kino.fetch(ZT_BASE + "/wp-api/api" + ruta, {
+    headers: {
+      Accept: "application/json, text/plain, */*",
+      "X-Requested-With": "XMLHttpRequest",
+      "Accept-Language": "es-419,es;q=0.9",
+      "User-Agent": UA_MOVIL,
+      Referer: ZT_BASE + "/",
+    },
+    timeoutMs: 10000,
+  });
+  if (!r.ok) {
+    throw kino.error("network", "HTTP " + r.status, {
+      userMessage: "No se pudo conectar con ZonaTMO (HTTP " + r.status + "). Inténtalo de nuevo." });
+  }
+  const txt = await r.text();
+  const j = JSON.parse(txt);
+  log("ZT " + ruta.slice(0, 60) + " → " + txt.length + "b");
+  return j;
+}
+
+// Las tarjetas del listado: slug, título, portada (el cover llega como
+// ruta de /wp-content/uploads) y el tipo como etiqueta.
+function ztCards(j, max) {
+  const items = (j && j.data && j.data.items) || (j && j.data) || [];
+  const out = [];
+  for (let i = 0; i < items.length && out.length < (max || 30); i++) {
+    const m = items[i] || {};
+    const slug = String(m.slug || "").replace(/[^a-z0-9-]/gi, "");
+    const t = clean(String(m.title || ""));
+    if (!slug || !t) continue;
+    const tipoId = Array.isArray(m.types) && m.types.length ? m.types[0] : 0;
+    out.push({ url: "/zt/manga/" + slug + "/", title: t,
+      poster: m.cover ? ZT_BASE + "/wp-content/uploads" + String(m.cover) : "",
+      label: ZT_TIPO_NOMBRE[tipoId] || "" });
+  }
+  log("ZT tarjetas: " + out.length);
+  return out;
+}
+
+// El listado con filtros (catálogo, búsqueda y «Actualizados» del
+// Inicio): orderBy/order, un género, tipo, demografía, estado y el
+// lado SFW de la casa (erotic=0, como MangaOni con adulto=false).
+function ztRutaListado(cat, page1, q) {
+  const orden = (cat && cat.order) || "last_chapter_date";
+  let p = "/listing/manga?page=" + Math.max(1, page1 || 1) + "&postsPerPage=30&erotic=0"
+    + "&orderBy=" + encodeURIComponent(orden)
+    + "&order=" + (orden === "title" ? "asc" : "desc");
+  if (q) p += "&search=" + encodeURIComponent(String(q));
+  if (cat && cat.genre) p += "&genres[]=" + encodeURIComponent(cat.genre);
+  if (cat && cat.type) p += "&type[]=" + encodeURIComponent(cat.type);
+  if (cat && cat.demo) p += "&demography[]=" + encodeURIComponent(cat.demo);
+  if (cat && cat.status) p += "&status[]=" + encodeURIComponent(cat.status);
+  return p;
+}
+
+// El catálogo completo de ZonaTMO: el listado con sus filtros, con el
+// «hay más» que la propia API declara (pagination.has_next).
+async function ztCatalog(cat, page1) {
+  const j = await ztJson(ztRutaListado(cat, page1, ""));
+  const items = ztCards(j, CAT_POR_PAG);
+  const mas = !!(j && j.data && j.data.pagination && j.data.pagination.has_next);
+  return { items: items, mas: mas || items.length > 0 };
+}
+
+async function ztBuscar(q) {
+  const qq = String(q || "").trim();
+  if (!qq) return [];
+  return ztCards(await ztJson(ztRutaListado({ order: "score" }, 1, qq)), 30);
+}
+
+// El id del estado/demografía/género → su nombre (la ficha los trae
+// como arreglos de ids, como el listado).
+function ztNombresDe(ids, tabla) {
+  const out = [];
+  for (let i = 0; i < (ids || []).length && out.length < 14; i++) {
+    const n = tabla[ids[i]];
+    if (n && out.indexOf(n) < 0) out.push(n);
+  }
+  return out;
+}
+
+const ZT_GENERO_NOMBRE = {};
+for (const g of ZT_GENEROS) if (g[0]) ZT_GENERO_NOMBRE[parseInt(g[0], 10)] = g[1];
+const ZT_ESTADO_NOMBRE = { 12: "Publicándose", 12856: "Publicándose", 12866: "Publicándose",
+  12869: "Publicándose", 19: "Finalizado", 12874: "Finalizado", 174: "Pausado", 12922: "Pausado",
+  198: "Cancelado" };
+const ZT_DEMO_NOMBRE = { 55: "Josei", 633: "Kodomo", 45: "Seinen", 20: "Shoujo", 13: "Shounen" };
+
+// La ficha con TODOS sus capítulos: la API los pagina (order=desc, de
+// los más nuevos a los viejos) y declara total_pages; se recogen las
+// páginas hasta agotarlas (tope de 12 páginas de presupuesto por si una
+// serie es kilométrica) y se entregan del 1 al más nuevo, como las
+// demás casas. El capítulo se guarda como /zt/manga/<slug>/<capSlug>/.
+async function ztSerie(url) {
+  const slug = String(url || "").replace(/^[/]zt[/]manga[/]/, "").split("/")[0];
+  if (!slug) return { meta: { title: "Serie", poster: "", overview: "" }, chapters: [] };
+  const j = await ztJson("/single/manga/" + slug);
+  const m = (j && j.data) || {};
+  const meta = { title: clean(String(m.title || "Serie")),
+    poster: m.cover ? ZT_BASE + "/wp-content/uploads" + String(m.cover) : "",
+    overview: clean(String(m.overview || "")) === "Información no completada" ? "" : clean(String(m.overview || "")) };
+  meta.totalCaps = 0;
+  const autores = [];
+  for (const a of (m.author || [])) {
+    const n = clean(String((a && a.name) || ""));
+    if (n && autores.indexOf(n) < 0) autores.push(n);
+  }
+  if (autores.length) meta.autor = autores.join(", ");
+  const generos = ztNombresDe(m.types, ZT_TIPO_NOMBRE).concat(ztNombresDe(m.demography, ZT_DEMO_NOMBRE))
+    .concat(ztNombresDe(m.genres, ZT_GENERO_NOMBRE));
+  if (generos.length) meta.generos = generosLimpia(generos);
+  const estadoTxt = ztNombresDe(m.status, ZT_ESTADO_NOMBRE)[0] || "";
+  if (estadoTxt) meta.estado = /finalizado/i.test(estadoTxt) ? "Completo" : /pausado|cancelado/i.test(estadoTxt) ? "Pausado" : "En curso";
+  if (m.score && m.score > 0) meta.puntos = "★ " + String(m.score).slice(0, 4);
+  // Los capítulos, página por página.
+  const caps = [];
+  const vistos = {};
+  let total = 1;
+  for (let pg = 1; pg <= total && pg <= 12; pg++) {
+    const jc = await ztJson("/single/manga/" + slug + "/chapters?page=" + pg + "&order=desc");
+    const d = (jc && jc.data) || {};
+    const items = d.items || [];
+    total = (d.pagination && d.pagination.total_pages) || pg;
+    for (const c of items) {
+      const cslug = String((c && c.slug) || "").replace(/[^a-z0-9-]/gi, "");
+      if (!cslug || vistos[cslug]) continue;
+      vistos[cslug] = 1;
+      const num = String((c && c.chapter_number !== undefined && c.chapter_number !== null) ? c.chapter_number : (caps.length + 1));
+      caps.push({ num: num, title: "Capítulo " + num.replace(/\.0$/, ""), url: "/zt/manga/" + slug + "/" + cslug + "/" });
+    }
+    if (!items.length) break;
+  }
+  // La API los trae de los más nuevos a los viejos: se entregan del 1
+  // al más nuevo (el orden común del plugin).
+  caps.sort(function (a, b) { return (parseFloat(a.num) || 0) - (parseFloat(b.num) || 0); });
+  meta.totalCaps = caps.length;
+  log("ZT ficha: «" + meta.title + "» con " + caps.length + " capítulos");
+  if (!caps.length) {
+    return { meta: meta, chapters: [],
+      aviso: "ZonaTMO no trajo capítulos de esta serie: puede que la hayan retirado." };
+  }
+  return { meta: meta, chapters: caps.slice(0, TOPE_CAPS_SERIE) };
+}
+
+// El lector: /single/manga/<slug>/<capSlug> devuelve
+// {chapter:{jit, images:[{image_url, page_number}]}} y las páginas se
+// sirven del CDN de la casa: cdn.zonatmo.to/manga/<jit>/<archivo>.
+async function ztImages(url) {
+  const trozos = String(url || "").replace(/^[/]zt[/]manga[/]/, "").split("/");
+  const slug = trozos[0] || "";
+  const cslug = trozos[1] || "";
+  if (!slug || !cslug) return [];
+  const j = await ztJson("/single/manga/" + slug + "/" + cslug);
+  const cap = (j && j.data && j.data.chapter) || {};
+  const jit = String(cap.jit || "");
+  if (!jit) {
+    log("ZT lector sin jit: " + String(url).slice(0, 80));
+    return [];
+  }
+  const imgs = (cap.images || []).slice().sort(function (a, b) {
+    return (parseInt(a.page_number, 10) || 0) - (parseInt(b.page_number, 10) || 0); });
+  const out = [];
+  for (const im of imgs) {
+    const f = String((im && im.image_url) || "");
+    if (f) out.push("https://cdn.zonatmo.to/manga/" + jit + "/" + f.replace(/^[/]+/, ""));
+  }
+  log("ZT lector: " + out.length + " páginas");
+  return out;
+}
+
 // ------------------------------------------------------ NHentai (nn)
 // Receta de keiyoushi (NHentaiTo.kt + multisrc GalleryAdults): listas
 // /search?q=…&sort=…, fichas #bigcontainer/#info, miniaturas en
@@ -4211,6 +4457,12 @@ function imgHeadersDeUrl(u) {
     return { Referer: NN_BASE + "/", "User-Agent": UA_ESCRITORIO };
   if (s.indexOf("/th/") === 0 || /(^|[./])tmohentai[.](com|app)([/:]|$)/i.test(s))
     return { Referer: TH_BASE + "/", "User-Agent": UA_MOVIL };
+  // v0.8.17 — ZonaTMO: sus portadas viven en zonatmo.to/wp-content y
+  // las páginas del lector en cdn.zonatmo.to (misma presentación de la
+  // casa, por si el CDN mira el Referer).
+  if (s.indexOf("/zt/") === 0 || /(^|[./])zonatmo[.]to([/:]|$)/i.test(s)
+    || /(^|[./])cdn[.]zonatmo[.]to([/:]|$)/i.test(s))
+    return { Referer: ZT_BASE + "/", "User-Agent": UA_MOVIL };
   if (s.indexOf("/ex/") === 0 || /(^|[./])exhentai[.]org([/:]|$)/i.test(s)
     || /(^|[./])ehgt[.]org([/:]|$)/i.test(s))
     return { Referer: EX_BASE + "/", "User-Agent": UA_ESCRITORIO };
@@ -7729,13 +7981,36 @@ function msHdrsAdv() {
   return hdrs;
 }
 
+// v0.8.17 — la página de búsqueda avanzada de Mangas.in CON RESPALDO:
+// en el teléfono el GET directo de /advanced-search cae en la revisión
+// de Cloudflare (por eso los desplegables de Género/Estado/Tipo nunca
+// llegaban y el catálogo solo dibujaba «Orden»), mientras las páginas
+// del catálogo SÍ viajan por la ventanita de rescate. Ahora la
+// avanzada usa LA MISMA receta: primero el GET directo y, si el sitio
+// la bloquea, la ventanita abre /advanced-search (la persona pasa la
+// revisión una vez, la galleta queda guardada y las opciones también).
+async function msPagAdv(f, manual) {
+  try {
+    return await getHtmlDe(f, "/advanced-search");
+  } catch (e) {
+    log("MS adv directa falló (" + ((e && e.message) || e) + "): ventanita de rescate");
+  }
+  const res = await msVentanaRescate(f, manual !== false, "/advanced-search");
+  if (res && res.html && res.html.length > 500) return res.html;
+  throw kino.error("network", "sin página avanzada", {
+    userMessage: "Mangas.in no entregó su página de búsqueda avanzada: prueba en un rato." });
+}
+
 // El catálogo FILTRADO de Mangas.in: POST a /advSearchFilter con los
 // filtros elegidos y el _token fresco de /advanced-search (el token
 // vive poco: se pide en cada búsqueda, como hace la extensión de
 // referencia). La respuesta es la misma lista de tarjetas de siempre.
 async function msAdvSearch(cat, page1) {
   const f = fuentePorId("mangasin");
-  const html = await getHtmlDe(f, "/advanced-search");
+  // v0.8.17 — la avanzada viaja por msPagAdv: directo y, si el sitio
+  // la bloquea, la ventanita de rescate (la galleta que deja sirve
+  // para el POST de abajo).
+  const html = await msPagAdv(f, true);
   const tm = String(html || "").match(/['_"]_token['"]\s*:\s*['"]([0-9A-Za-z]+)['"]/);
   if (!tm) {
     throw kino.error("network", "sin _token", {
@@ -7777,7 +8052,10 @@ async function msCatalog(cat, page1) {
   try {
     const c = msOpciones();
     if (!c.ts || Date.now() - c.ts > 604800000) {
-      const h = await getHtmlDe(f, "/advanced-search");
+      // v0.8.17 — con respaldo de ventanita: sin esto, el teléfono con
+      // el sitio cerrado nunca cacheaba las opciones y los
+      // desplegables no aparecían.
+      const h = await msPagAdv(f, true);
       msGuardarOpciones(h);
     }
   } catch (e) { log("MS opciones adv (catálogo): " + ((e && e.message) || e)); }
@@ -9025,6 +9303,26 @@ async function homeTree() {
     // v0.4.96 — populares es lista FIJA (la API no pagina): sin
     // «Cargar más» mentiroso; recientes sí pagina desde el riel.
     masPop = false; masRec = recientes.length > 0;
+  } else if (f.id === "zonatmo") {
+    // v0.8.17 — el Inicio de ZonaTMO: los populares del mes de la casa
+    // (tops/views/month, la lista que la propia web enseña) y los
+    // recién actualizados (listing por last_chapter_date). En PARALELO
+    // (la lección de MangaOni: un timeout no tumba el Inicio).
+    titPop = "Populares de ZonaTMO"; titPopEn = "Popular on ZonaTMO";
+    titRec = "Actualizados en ZonaTMO"; titRecEn = "Updated on ZonaTMO";
+    const ztRails = await Promise.allSettled([
+      ztJson("/tops/views/month?page=1&postsPerPage=50").then(function (j) { return ztCards(j, 20); }),
+      ztJson(ztRutaListado({ order: "last_chapter_date" }, 1, "")).then(function (j) { return ztCards(j, 20); }),
+    ]);
+    populares = ztRails[0].status === "fulfilled" ? ztRails[0].value : [];
+    recientes = ztRails[1].status === "fulfilled" ? ztRails[1].value : [];
+    if (ztRails[0].status === "rejected") log("ZT home pop: " + ztRails[0].reason);
+    if (ztRails[1].status === "rejected") log("ZT home rec: " + ztRails[1].reason);
+    if (!populares.length && !recientes.length) {
+      fuenteCaida = "ZonaTMO no responde: el sitio está caído o bloqueando la conexión. Cambia de fuente en la barra y vuelve a intentarlo más tarde.";
+    }
+    // Las dos listas pagina la propia API (tops y listing).
+    masPop = populares.length > 0; masRec = recientes.length > 0;
   } else {
     // v0.4.72 — armadura de la portada: LeerCapitulo y LectorXd pedían
     // su página SIN red de seguridad (esta línea es la que tumbar la
@@ -9149,6 +9447,11 @@ async function homeTree() {
     if (recientes.length) {
       titRec = "Recién actualizados"; titRecEn = "Just updated";
     }
+    // v0.8.17 — «Populares» y «Series añadidas» de LeerCapitulo
+    // continúan por el catálogo del sitio: la portada solo trae la
+    // primera tanda, pero el fondo de la casa tiene miles de series
+    // (el «Siguiente» de su «Ver más» las recorre página a página).
+    masPop = populares.length > 0;
     }
   }
   const vp = {};
@@ -9272,7 +9575,11 @@ async function homeTree() {
   if (recientes.length) guardarRiel("railRec", { f: f.id, tit: titRec, titEn: titRecEn,
     via: "", items: recientes, page: 1, mas: masRec, start: 0 });
   if (actualizados.length) guardarRiel("railUpd", { f: f.id, tit: titUpd, titEn: titUpdEn,
-    via: "", items: actualizados, page: 1, mas: f.id === "mangaoni" || f.id === "manhwaweb", start: 0 });
+    via: "", items: actualizados, page: 1,
+    // v0.8.17 — Mangas.in (el feed lasted) y LeerCapitulo (el catálogo
+    // del sitio) también tienen más páginas tras su tanda de portada.
+    mas: f.id === "mangaoni" || f.id === "manhwaweb" || f.id === "mangasin" || f.id === "leercapitulo",
+    start: 0 });
   if (hTodos.length) guardarRiel("railHist", { f: "hist", tit: "Seguir leyendo",
     titEn: "Keep reading", items: hTodos, page: 1, mas: false, start: 0 });
   // v0.4.90 — el lote completo de «Lo que sigo» también deja su riel:
@@ -10426,6 +10733,17 @@ function catalogTree(c) {
       catDrop("Demografía", "catDemo", MW_DEMO, c.demo, "catDemo"),
       catDrop("Orden", "catOrder", ORDEN_MW, c.order, "catOrder"),
     ];
+  } else if (f.id === "zonatmo") {
+    // v0.8.17 — el catálogo de ZonaTMO como su biblioteca: género (los
+    // ids oficiales de la casa), tipo, demografía, estado y el orden
+    // (last_chapter_date por defecto, como la página).
+    drops = [
+      catDrop("Género", "catGenre", ZT_GENEROS, c.genre, "catGenre"),
+      catDrop("Tipo", "catType", ZT_TIPOS, c.type, "catType"),
+      catDrop("Demografía", "catDemo", ZT_DEMO, c.demo, "catDemo"),
+      catDrop("Estado", "catStatus", ZT_ESTADOS, c.status, "catStatus"),
+      catDrop("Orden", "catOrder", ORDEN_ZT, c.order, "catOrder"),
+    ];
   } else if (f.id === "tmohentai") {
     // v0.4.112 — los filtros de la /biblioteca de la plataforma de TMO.
     drops = [
@@ -10562,6 +10880,9 @@ async function cargarCatalogo(cat, page, conRuta) {
     } catch (e) { log("SM tags: " + ((e && e.message) || e)); }
     const r2 = await smCatalog(cat, page1);
     nuevos = r2.items; mas = r2.mas;
+  } else if (f.id === "zonatmo") {
+    const r2 = await ztCatalog(cat, page1);
+    nuevos = r2.items; mas = r2.mas;
   } else {
     const html = await getHtmlDe(f, catalogoUrlDe(f, cat, page1));
     // v0.4.42 — LectorXd trae la lista de sus géneros en la misma
@@ -10635,6 +10956,26 @@ function msRecientesDe(j, max) {
     out.push({ url: "/ms/manga/" + x.manga_slug + "/", title: clean(x.manga_name),
       poster: msCover(x.manga_slug) });
   }
+  return out;
+}
+
+// v0.8.17 — el feed lasted de Mangas.in a tarjetas CON su capítulo:
+// lo mismo que msRecientesDe pero intentando leer el número del
+// capítulo recién subido (los nombres de campo se prueban en orden;
+// si el feed no lo trae, la tarjeta viaja sin etiqueta y listo).
+function msActFeedDe(j, max) {
+  const datos = (j && j.data) || [];
+  const out = [];
+  for (let i = 0; i < datos.length && out.length < (max || 30); i++) {
+    const x = datos[i] || {};
+    if (!x.manga_slug) continue;
+    const c = x.chapter || x.chapter_number || x.number || x.last_chapter || x.capitulo || x.num;
+    const cap = (c !== undefined && c !== null && String(c).length && String(c).length <= 12)
+      ? "Cap. " + String(c) : "";
+    out.push({ url: "/ms/manga/" + x.manga_slug + "/", title: clean(x.manga_name),
+      poster: msCover(x.manga_slug), label: cap });
+  }
+  log("MS act feed: " + out.length);
   return out;
 }
 
@@ -10740,7 +11081,11 @@ async function cargarRiel(key) {
   }
   if (!r.mas) return { toast: "Es todo lo que esta sección trae." };
   const f = fuentePorId(r.f || "leercapitulo");
-  const page = (parseInt(r.page, 10) || 1) + 1;
+  const page0 = (parseInt(r.page, 10) || 1) + 1;
+  // v0.8.17 — la tanda de la página N del sitio: todo el despacho de
+  // fuentes vive dentro de pedirTanda (con su `page` propio); afuera
+  // queda el SALTO de los feeds que repiten series.
+  const pedirTanda = async function (page) {
   let nuevos = [];
   try {
     // v0.4.110 — los rieles 18+ también cargan más del sitio: cada casa
@@ -10774,14 +11119,31 @@ async function cargarRiel(key) {
       } else if (f.id === "mangaoni") {
         nuevos = moCards(await getHtmlDe(f, "/directorio?filtro=visitas&orden=desc&adulto=false&p=" + page), 20);
       } else if (f.id === "mangasin") {
-        const ruta = r.via === "filterList"
-          ? "/filterList?page=" + page + "&sortBy=views&asc=false"
-          : r.via === "manga-list" ? "/manga-list?page=" + page : "";
-        if (!ruta) throw kino.error("network", "sin páginas", {
-          userMessage: "Esta lista de Mangas.in no se deja pasar de página desde el plugin." });
-        nuevos = msCards(await getHtmlDe(f, ruta), 20);
+        // v0.8.17 — las populares continúan aunque hayan entrado por la
+        // portada o por la caché (antes r.via vacía = «sin páginas»):
+        // se pide la filterList por visitas (la misma lista de la casa)
+        // y, si esa puerta está cerrada, la manga-list pública — las
+        // dos puertas que ya demostraron servir páginas del catálogo.
+        let tanda = "";
+        try {
+          tanda = await getHtmlDe(f, "/filterList?page=" + page + "&sortBy=views&asc=false");
+        } catch (eF) {
+          log("MS riel pop filterList (" + ((eF && eF.message) || eF) + "): manga-list");
+          try { tanda = await getHtmlDe(f, "/manga-list?page=" + page); } catch (eM) { throw eF; }
+        }
+        nuevos = msCards(tanda, 40);
         // v0.4.30 — portadas de la página nueva al almacén.
         try { await msPrecarga(nuevos, 8); } catch (e) { log("MS portadas riel: " + ((e && e.message) || e)); }
+      } else if (f.id === "zonatmo") {
+        // v0.8.17 — los populares del mes de ZonaTMO pagina la propia
+        // API (tops/views/month).
+        nuevos = ztCards(await ztJson("/tops/views/month?page=" + page + "&postsPerPage=50"), 40);
+      } else if (f.id === "leercapitulo") {
+        // v0.8.17 — las populares del Inicio de LeerCapitulo continúan
+        // por el catálogo del sitio (la lista grande de la casa, la
+        // misma del «Catálogo completo»): «Siguiente» sigue dando
+        // series hasta el fondo del sitio.
+        nuevos = cardsDe(f, await getHtmlDe(f, catalogoUrl({ genre: "", type: "", status: "", order: "" }, page)), 30);
       } else if (f.id === "manhwaweb") {
         // v0.4.60 — «Nuevas obras»: la biblioteca ordenada por creación
         // (el mismo orden de la portada). La API cuenta sus páginas
@@ -10818,6 +11180,10 @@ async function cargarRiel(key) {
         nuevos = msRecientesDe(JSON.parse(await getHtmlDe(f, "/lasted?p=" + page)), 20);
         // v0.4.30 — portadas de la página nueva al almacén.
         try { await msPrecarga(nuevos, 8); } catch (e) { log("MS portadas riel: " + ((e && e.message) || e)); }
+      } else if (f.id === "zonatmo") {
+        // v0.8.17 — «Actualizados en ZonaTMO»: el listado por
+        // last_chapter_date, la misma lista de la portada.
+        nuevos = ztCards(await ztJson(ztRutaListado({ order: "last_chapter_date" }, page, "")), 30);
       } else if (f.id === "lectorxd") {
         // v0.4.60 — «Recientes» de LectorXd: el catálogo con
         // orderBy=recent, el mismo «Ver todo» de la portada del sitio.
@@ -10836,6 +11202,17 @@ async function cargarRiel(key) {
       // pidiendo tandas de capítulos más viejos.
       if (f.id === "mangaoni") {
         nuevos = moCards(await getHtmlDe(f, "/recientes?p=" + page), 40);
+      } else if (f.id === "mangasin") {
+        // v0.8.17 — «Actualizados de Mangas.in» continúa por el feed
+        // lasted de la casa (el que alimenta su propia sección de
+        // «Últimas actualizaciones»): la portada solo trae la primera
+        // tanda, pero el feed pagina con p= de verdad.
+        nuevos = msActFeedDe(JSON.parse(await getHtmlDe(f, "/lasted?p=" + page)), 30);
+        try { await msPrecarga(nuevos, 8); } catch (e) { log("MS portadas riel upd: " + ((e && e.message) || e)); }
+      } else if (f.id === "leercapitulo") {
+        // v0.8.17 — «Series añadidas» de LeerCapitulo continúa por el
+        // catálogo del sitio (la lista grande de la casa).
+        nuevos = cardsDe(f, await getHtmlDe(f, catalogoUrl({ genre: "", type: "", status: "", order: "" }, page)), 30);
       } else if (f.id === "manhwaweb") {
         // v0.8.16 — «Lo más leído de ManhwaWeb» ya no es lista fija:
         // la biblioteca del sitio ordenada por vistos pagina de
@@ -10848,10 +11225,37 @@ async function cargarRiel(key) {
     }
   } catch (e) {
     log("riel " + key + " pág " + page + ": " + ((e && e.message) || e));
-    return { toast: (e && e.userMessage) || "El sitio no quiso dar más de esta sección ahora; prueba en un rato." };
+    throw e;
   }
+  return nuevos;
+  };
+  // Lo ya cargado, para el filtro anti-repetidos de siempre.
   const vistos = {};
   r.items.forEach(function (x) { vistos[x.url] = 1; });
+  // v0.8.17 — EL SALTO DEL FEED: los feeds de actualizaciones
+  // (recientes de MangaOni, lasted de Mangas.in…) intercalan las
+  // MISMAS series entre páginas, y una página podía venir sin NADA
+  // nuevo y matar la sección antes de tiempo («Página 2 y es todo»).
+  // Ahora, si la tanda no trajo nada nuevo, se SALTA a la siguiente
+  // página del sitio (hasta 3 saltos, presupuesto mediante) antes de
+  // declarar el fin: la sección sigue mientras el sitio tenga series
+  // que no se hayan visto.
+  let page = page0;
+  let nuevos = [];
+  const hayFrescos = function (t) {
+    for (let i = 0; i < t.length; i++) if (!vistos[t[i].url]) return true;
+    return false;
+  };
+  try {
+    nuevos = await pedirTanda(page0);
+    for (let salto = 1; salto <= 3 && nuevos.length && !hayFrescos(nuevos); salto++) {
+      page = page0 + salto;
+      log("riel " + key + ": pág " + (page - 1) + " sin series nuevas, salto a la " + page);
+      nuevos = await pedirTanda(page);
+    }
+  } catch (e) {
+    return { toast: (e && e.userMessage) || "El sitio no quiso dar más de esta sección ahora; prueba en un rato." };
+  }
   const frescos = nuevos.filter(function (x) { return !vistos[x.url]; });
   if (!frescos.length) {
     // La página siguiente no trajo nada nuevo: fin honesto de la
@@ -13411,6 +13815,7 @@ async function buscarEnFuente(f, q) {
   if (f.id === "manhwaweb") return await mwBuscar(q);
   if (f.id === "mangaball") return await mbBuscar(q);
   if (f.id === "shademanga") return await smBuscar(q);
+  if (f.id === "zonatmo") return await ztBuscar(q);
   // v0.4.25 — LeerCapitulo ya no responde a "/?s=" (devuelve su portada):
   // su buscador vive ahora en la página del catálogo, "/manga/?q=…".
   const ruta = f.id === "lectorxd"
@@ -15234,6 +15639,8 @@ async function abrirCapitulo(d, idx, conRuta, retomar) {
     images = await mbImages(ch.url);
   } else if (fSer.id === "shademanga") {
     images = await smImages(ch.url);
+  } else if (fSer.id === "zonatmo") {
+    images = await ztImages(ch.url);
   } else {
     const html = await getHtmlDe(fSer, ch.url);
     images = readerImagesDe(fSer, html);
@@ -15446,6 +15853,13 @@ async function cargarSerie(url, conRuta) {
     meta = s.meta;
     // Los otros nombres de la ficha viajan a AniTrack con el aviso.
     meta.totalCaps = s.chapters.length;
+    full = s.chapters.slice(0, TOPE_CAPS_SERIE);
+  } else if (f.id === "zonatmo") {
+    const s = await ztSerie(url);
+    if (s.aviso) return { toast: s.aviso };
+    meta = s.meta;
+    meta.totalCaps = s.chapters.length;
+    // ztSerie ya entrega los capítulos del 1 al más nuevo.
     full = s.chapters.slice(0, TOPE_CAPS_SERIE);
   } else {
     const html = await getHtmlDe(f, url);

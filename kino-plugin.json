@@ -1,12 +1,12 @@
 {
   "id": "mangatrack",
   "name": "MangaTrack",
-  "version": "0.8.16",
+  "version": "0.8.17",
   "categories": [
     "manga"
   ],
   "creator": "Susejing",
-  "description": "Lee mangas en español en tu TV o teléfono (LeerCapitulo, LectorXd, MangaDex, InManga, MangaOni, Mangas.in y ManhwaWeb), con vinculación a AniList en lote y riel de relacionados.",
+  "description": "Lee mangas en español en tu TV o teléfono (LeerCapitulo, LectorXd, MangaDex, InManga, MangaOni, Mangas.in, ManhwaWeb, MangaBall, ShadeManga y ZonaTMO), con vinculación a AniList en lote y riel de relacionados.",
   "apiVersion": 35,
   "entry": "plugin.js",
   "hosts": [
@@ -37,6 +37,10 @@
     "2.bp.blogspot.com",
     "3.bp.blogspot.com",
     "4.bp.blogspot.com",
+    "zonatmo.to",
+    "www.zonatmo.to",
+    "cdn.zonatmo.to",
+    "otakuteca.net",
     "graphql.anilist.co",
     "s4.anilist.co",
     "manhwaweb.com",
@@ -174,7 +178,7 @@
   ],
   "signature": {
     "authorKey": "be399eb52081ebfee672d8dc768ee2ddb3c141a0fd55f8238c8c2290add57e7a",
-    "value": "902d95564a88b0ec5a043bac165dec9054e9ed0e316b5f815b1c3ea954474a5ed86f55379822d9e268df936f7641672ce46096fa80391d9480b99bd296e6bd06"
+    "value": "6c1f4cd9410e9dca6235baceebcf29f12ddb08f8b95723f0bd137be8fd6662081ea97ae8e8f44e996eb24718bef23e857c82765df83df2f75b971f2a2bcd0f0b"
   },
   "provides": {
     "mangas": {
