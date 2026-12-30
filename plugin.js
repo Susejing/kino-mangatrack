@@ -1298,7 +1298,13 @@
 // sigue siendo honesto («Es todo lo que esta sección trae.» cuando
 // la fuente ya no tiene más) y los rieles locales (historial, «Lo
 // que sigo», «Series añadidas») pagan igual, hasta donde lleguen.
-const VERSION = "0.8.14";
+// 0.8.15 «EL EXPORT PERDIDO»: la 0.8.14 salió con TODA la paginación
+// pero con el «export» de screenEvent comido por el inserto de la
+// función nueva (quedaba «export // comentario…» y el export se pegaba
+// a catalogoSiguiente): el plugin no cargaba en Kino («le falta
+// screenEvent»). Esta versión restaura el export donde va y no toca
+// nada más.
+const VERSION = "0.8.15";
 // v0.8.10 — espera larga por TROZOS: kino.sleep solo acepta 0..5000 ms,
 // así que las carreras de 8/12/20/40 s esperan en cuotas de 5 s (una
 // cuota que falle por límite ya no revienta la carrera entera).
@@ -10995,7 +11001,13 @@ async function buscarQ(q, sec, pagina) {
           ? results.length + " resultados" + (pag > 1 ? " · página " + pag : "")
           : "Sin resultados" + (pag > 1 ? " en la página " + pag : "") };
 }
-export // v0.8.14 — la acción del viejo «Cargar más del sitio» del catálogo,
+// v0.8.15 — LA LECCIÓN DEL EXPORT PERDIDO: 0.8.14 salió con este
+// comentario ENCIMA de la palabra clave y el «export» se pegó a la
+// función nueva: screenEvent quedaba declarada pero SIN exportar y
+// Kino cantaba «le falta screenEvent» (el banco de humo no lo vio
+// porque le arranca los «export» antes de probar). El export vuelve
+// a su dueño.
+// v0.8.14 — la acción del viejo «Cargar más del sitio» del catálogo,
 // ahora compartida: la llama el botón «Siguiente» cuando ya se
 // recorrió todo lo cargado (y «catMore», por si una pantalla vieja
 // cacheada todavía lo manda). Pide la página siguiente del sitio con
@@ -11024,7 +11036,7 @@ async function catalogoSiguiente() {
       : "El sitio no trajo series nuevas: fin de la lista.") };
 }
 
-async function screenEvent(ev) {
+export async function screenEvent(ev) {
   const name = ev.name;
   const state = ev.state || {};
   if (name === 'sjTgVerificar') {
