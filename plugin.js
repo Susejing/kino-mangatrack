@@ -1238,7 +1238,18 @@
 // portada del detalle HORIZONTAL a todo el ancho, y los dos
 // INVALID_OUTPUT del monitor curados (kino.error sin throw y poster/ref
 // del widget sin sanéar).
-const VERSION = "0.8.8";
+// 0.8.9 «EL TOQUE DE ORO»: la barra flotante de verdad A LO ANCHO (la
+// Card pinta la cápsula entera de azul y la fila `fill: true` reparte
+// las pestañas de lado a lado: en la 0.8.8 el Row se quedaba con el
+// ancho de su contenido y a la derecha quedaba el pedazo oscuro de la
+// superficie de la Card), la portada del detalle COMPLETA (`contain`:
+// sin recortes, la portada entera centrada), el buscador con HISTORIAL
+// de búsquedas y sugerencias al abrirlo, y «Para ti» reencarnado: rota
+// en CADA apertura sin tocar «Buscar de nuevo», excluye lo que ya está
+// en tu biblioteca, las recomendaciones de la comunidad ganan puntos
+// por afinidad de géneros, y si SusejingIA está a mano, la IA reordena
+// el pozo y escribe su porqué en cada tarjeta.
+const VERSION = "0.8.9";
 // 0.8.7 «LA PROPINA»: botón «Donar» en el Inicio, bajo el destacado de
 // hoy, como la casa de Kinora — abre el Ko-fi de Susejing y Kino pide
 // confirmación antes de salir al enlace.
@@ -9211,13 +9222,15 @@ function detailTree(state) {
         onPressed: { event: "popBack" } },
     ] };
   }
-  // v0.8.8 — LA PORTADA DEL DETALLE, RECTA Y A SANGRE (pedido de la
-  // persona): HORIZONTAL, a todo el ancho y cubriendo el espacio que
-  // dejaba la miniatura vertical; recorte 16:9 con el foco arriba,
-  // igual que el banner de la casa. Sin width: se estira sola.
+  // v0.8.9 — LA PORTADA COMPLETA, SIN RECORTES: la persona probó la
+  // horizontal 16:9 de la 0.8.8 en su teléfono y TODA portada salía
+  // recortada (las portadas de manga son verticales: el recorte
+  // `cover` a lo ancho solo enseña una franja). Ahora el banner es
+  // 3:2 (más bajito) con fit: "contain": la portada entera, sin
+  // perder ni un pelo, centrada a lo ancho. Sin width: se estira sola.
   const cover = meta.poster
     ? { type: "Image", key: "portadaDetalle", url: imgLocalDe(meta.poster) || meta.poster,
-        aspect: "16:9", fit: "cover", focus: "top",
+        aspect: "3:2", fit: "contain",
         alt: meta.title, fallback: { type: "Icon", name: "list" } }
     : { type: "Icon", name: "list", key: "portadaDetalle" };
   // v0.4.35 — la portada del detalle de una serie con muro, con su
@@ -9810,6 +9823,24 @@ function iaTree(state) {
     appBar: { type: "AppBar", key: "barIa", title: "Recomendaciones IA", titleEn: "AI recommendations", actions: [] },
     body: { type: "SingleChildScrollView", key: "iaBody", children: [{ type: "Column", children: hijos }] } };
 }
+// v0.8.9 — EL HISTORIAL DEL BUSCADOR: las últimas 8 búsquedas de la
+// persona, sin repetidos y la más reciente primero, guardadas solo
+// cuando la búsqueda se hizo de verdad (un error de red no cuenta).
+// Es la memoria del buscador: al abrirlo en virgen, sus búsquedas
+// quedan a un toque de distancia.
+function busqHistorial() {
+  const h = getJson("busqHist", null);
+  return (h && Array.isArray(h.lista)) ? h.lista.filter((x) => typeof x === "string" && x) : [];
+}
+
+function busqGuardar(q) {
+  const limpio = String(q || "").trim().slice(0, 80);
+  if (!limpio) return;
+  let lista = busqHistorial().filter((x) => x.toLowerCase() !== limpio.toLowerCase());
+  lista.unshift(limpio);
+  if (!setJson("busqHist", { lista: lista.slice(0, 8) })) log("historial sin guardar: almacén lleno");
+}
+
 function searchTree(state) {
   const q = typeof state.resultsQ === "string" ? state.resultsQ : "";
   const results = Array.isArray(state.results) ? state.results : null;
@@ -9858,8 +9889,30 @@ function searchTree(state) {
             buscaHijos.push(seccionHeader("Resultados", "Results", results.length));
             buscaHijos.push(gridOf(decoraNueva(results), VACIO_BUSQUEDA));
           } else buscaHijos.push(VACIO_BUSQUEDA);
-        } else buscaHijos.push({ type: "Text", text: "Escribe un título y pulsa Buscar.",
-          textEn: "Type a title and press Search.", color: "muted", padding: 16 });
+        } else {
+          buscaHijos.push({ type: "Text", text: "Escribe un título y pulsa Buscar.",
+            textEn: "Type a title and press Search.", color: "muted", padding: 16 });
+          // v0.8.9 — LA MEMORIA DEL BUSCADOR: sus últimas búsquedas a
+          // un toque (y el basurero para borrarlas de un viaje); si
+          // todavía no hay historial, cinco clásicos para arrancar.
+          const hist = busqHistorial();
+          if (hist.length) {
+            buscaHijos.push(seccionHeader("Búsquedas recientes", "Recent searches", hist.length));
+            buscaHijos.push({ type: "Row", key: "filaHist", gap: 8, wrap: true, padding: { x: 16 },
+              children: hist.map(function (qq) {
+                return { type: "TextButton", key: "hist-" + qq.slice(0, 12), icon: "history",
+                  labelText: qq, labelTextEn: qq, onPressed: { event: "searchHist", arg: qq } };
+              }).concat([{ type: "TextButton", key: "histLimpiar", icon: "delete",
+                labelText: "Limpiar", labelTextEn: "Clear", onPressed: { event: "busqLimpiar" } }]) });
+          } else {
+            buscaHijos.push(seccionHeader("Prueba con", "Try with", 0));
+            buscaHijos.push({ type: "Row", key: "filaSuge", gap: 8, wrap: true, padding: { x: 16 },
+              children: ["one piece", "solo leveling", "berserk", "vagabond", "slam dunk"].map(function (qq) {
+                return { type: "TextButton", key: "suge-" + qq.replace(/[^a-z0-9]+/g, "-"),
+                  labelText: qq, labelTextEn: qq, onPressed: { event: "searchHist", arg: qq } };
+              }) });
+          }
+        }
         return buscaHijos;
       })() }] },
   };
@@ -10529,17 +10582,19 @@ function tabCasa(key, icono, label, labelEn, activa, conteo) {
 function barraCasaDe(tab, insBottom) {
   let nFavs = 0;
   try { nFavs = favs().length; } catch (e) { log("insignia favs: " + ((e && e.message) || e)); }
-  // v0.8.8 — LA BARRA FLOTANTE, el estilo que pidió la persona (las
-  // apps de manga de sus capturas): la fila de siempre dentro de una
-  // Card flush en cápsula (borderRadius full), con margen a los lados
-  // y abajo (respeta la zona segura del teléfono: insBottom) y sombra
-  // suave (elevation): parece despegada del borde, flotando sobre el
-  // contenido. El color sigue siendo el del tema y la pestaña activa
-  // la píldora rellena de siempre.
+  // v0.8.9 — LA BARRA, A LO ANCHO DE VERDAD: en la 0.8.8 la Card sí se
+  // estiraba pero su fila interior NO (viajaba con el ancho de su
+  // contenido, pegada a la izquierda), así que a la derecha quedaba al
+  // descubierto el pedazo oscuro de la superficie de la Card — lo que
+  // la persona vio en su teléfono («la barra azul y luego un pedazo
+  // negro»). Doble seguro ahora: la Card pinta ELLA MISMA la cápsula
+  // de azul (background: "primary") y la fila lleva fill: true («take
+  // the parent's whole width», del contrato) para repartir las
+  // pestañas spaceAround de lado a lado, centradas.
   return { type: "Card", key: "navCasaCard", flush: true, elevation: 6,
-    borderRadius: "full",
+    borderRadius: "full", background: "primary",
     margin: { x: 12, bottom: 12 + (insBottom || 0) },
-    children: [{ type: "Row", key: "navCasa", background: "primary",
+    children: [{ type: "Row", key: "navCasa", fill: true, background: "primary",
       padding: { x: 8, y: 8 }, gap: 4, borderRadius: "full",
       mainAxisAlignment: "spaceAround", crossAxisAlignment: "center",
       children: [
@@ -11719,7 +11774,25 @@ export async function screenEvent(ev) {
     if (name === "search") {
       const q = String((ev.value && ev.value.q) || "").trim();
       if (!q) return { toast: "Escribe un título." };
-      return await buscarQ(q, String((ev.value && ev.value.sec) || ""));
+      const r = await buscarQ(q, String((ev.value && ev.value.sec) || ""));
+      // v0.8.9 — la búsqueda se hizo de verdad: al historial (un
+      // error de red habría saltado antes de llegar aquí).
+      busqGuardar(q);
+      return r;
+    }
+    // v0.8.9 — el toque en una búsqueda reciente o una sugerencia del
+    // buscador: se repite tal cual, en la sección de siempre.
+    if (name === "searchHist") {
+      const q = String(ev.arg || "").trim().slice(0, 80);
+      if (!q) return { toast: "Escribe un título." };
+      const r = await buscarQ(q, "");
+      busqGuardar(q);
+      return r;
+    }
+    if (name === "busqLimpiar") {
+      setJson("busqHist", { lista: [] });
+      return { state: { results: null, resultsQ: null, resultsSec: null, searchTk: Date.now() },
+        toast: "Historial de búsquedas borrado." };
     }
     if (name === "dimsTick") {
       const r = state.reader;
@@ -13005,7 +13078,7 @@ async function alBuscar(q, page, order, conRuta, anadir, genero) {
 // su fuente con todos los nombres y se vincula exacta. Sin series
 // vinculadas no hay gusto que leer: la pantalla lo dice honesto y
 // muestra lo de moda mientras tanto.
-const PARA_TI_TTL = 43200000; // 12 h
+const PARA_TI_TTL = 21600000; // 6 h (v0.8.9: de 12 h a 6 h, se refresca solo el doble de seguido)
 const PARA_CAMPOS = "id idMal title { romaji english native } synonyms " +
   "coverImage { medium large extraLarge } format chapters averageScore";
 
@@ -13064,6 +13137,106 @@ async function paraTiBase() {
   return res.slice(0, 12);
 }
 
+// v0.8.9 — LA VENTANA QUE ROTA: sirve hasta 12 del pozo poniendo las
+// NO VISTAS primero (y si faltan, rellena con las vistas más viejas),
+// marca lo servido en `vistos` (tope 48) y deja en `ventana` los ids
+// en pantalla — riel y Descubrir leen esa ventana, así cada apertura
+// estrena sugerencias sin tocar «Buscar de nuevo». Devuelve null si
+// el pozo está agotado (menos de 4 sin ver): quien llama rearma el
+// pozo con red. Sin `forzar` en el nombre: esta mitad es gratis.
+function paraTiRotar(cache) {
+  const items = Array.isArray(cache.items) ? cache.items : [];
+  if (!items.length) return null;
+  const vistos = Array.isArray(cache.vistos) ? cache.vistos.slice() : [];
+  const setV = {};
+  for (let i = 0; i < vistos.length; i++) setV[vistos[i]] = 1;
+  const nuevos = [];
+  for (let i = 0; i < items.length; i++) if (!setV[items[i].id]) nuevos.push(items[i]);
+  if (nuevos.length < 4) return null;
+  const tanda = nuevos.slice(0, 12);
+  if (tanda.length < 12) {
+    for (let i = 0; i < items.length && tanda.length < 12; i++)
+      if (setV[items[i].id]) tanda.push(items[i]);
+  }
+  for (let i = 0; i < tanda.length; i++) { vistos.push(tanda[i].id); setV[tanda[i].id] = 1; }
+  cache.vistos = vistos.slice(-48);
+  cache.ventana = tanda.map(function (x) { return x.id; });
+  if (!setJson("paraTi", cache)) log("para ti rotación sin guardar: almacén lleno");
+  return tanda;
+}
+
+// v0.8.9 — LO TUYO, POR TÍTULO: aunque una serie no esté vinculada a
+// AniList, si ya vive en tus favoritos, colecciones o historial no
+// tiene nada que hacer en «Para ti» (antes solo se excluían los ids
+// vinculados y las series sin vínculo se colaban entre las
+// sugerencias). Un set de títulos normalizados: la misma vara del
+// calce exacto de la vinculación.
+function paraTiTitulosTuyos() {
+  const set = {};
+  const mete = (t) => { const n = normTituloMD(String(t || "")); if (n) set[n] = 1; };
+  const fs = favs();
+  for (let i = 0; i < fs.length; i++) mete(fs[i].title);
+  const cs = cols();
+  for (const nom in cs) {
+    const items = (cs[nom] && cs[nom].items) || {};
+    for (const u in items) mete(items[u].title);
+  }
+  const h = hist();
+  for (const u in h) mete(h[u].title);
+  return set;
+}
+
+// v0.8.9 — EL TOQUE DE LA IA: si SusejingIA está a mano (la federación
+// de Kino y el plugin hermano con sus llaves), la IA reordena el pozo
+// candidato y le escribe a cada elegida su porqué en español; si no
+// está, si no responde o si contesta cualquier cosa, devuelve null y
+// la lista algorítmica queda tal cual, en silencio — es un adorno, no
+// una pata: «Para ti» nunca depende de la IA para funcionar.
+async function paraTiIaOrdenar(recorte, gustosTxt) {
+  if (!recorte || recorte.length < 6) return null;
+  if (typeof kino.plugins !== "object" || !kino.plugins ||
+      typeof kino.plugins.callAll !== "function") return null;
+  let rs = null;
+  try {
+    const candidatas = recorte.map(function (x) { return alTitulo(x); })
+      .filter(function (x) { return x; }).slice(0, 20);
+    if (candidatas.length < 6) return null;
+    const prompt = "Una persona lee manga. Le gustan: " + (gustosTxt || "varios mangas populares") +
+      ". De esta lista de candidatos: " + candidatas.join(" | ") +
+      '. Elige los 12 MÁS adecuados a sus gustos, de mejor a peor. Responde SOLO un JSON exacto: {"ranking":[{"titulo":"nombre exacto de la lista","motivo":"por qué, una frase corta en español"}]}. Sin texto fuera del JSON.';
+    rs = await kino.plugins.callAll("sia", "askJson", {
+      prompt: prompt,
+      system: "Eres un recomendador experto de manga. Respondes únicamente JSON válido, sin markdown."
+    }, { only: ["susejing/susejingia"] });
+  } catch (e) { log("para ti ia: " + ((e && (e.code || e.message)) || e)); return null; }
+  try {
+    const buena = (rs || []).find(function (e) { return e && e.ok && e.value && typeof e.value.json === "string"; });
+    if (!buena) return null;
+    const datos = JSON.parse(buena.value.json);
+    const ranking = (datos && Array.isArray(datos.ranking) ? datos.ranking : [])
+      .map(function (x) { return { titulo: String((x && x.titulo) || "").trim().slice(0, 120),
+        motivo: String((x && x.motivo) || "").trim().slice(0, 120) }; })
+      .filter(function (x) { return x.titulo; });
+    if (!ranking.length) return null;
+    const porNorm = {};
+    for (let i = 0; i < recorte.length; i++) {
+      const n = normTituloMD(alTitulo(recorte[i]));
+      if (n && !porNorm[n]) porNorm[n] = recorte[i];
+    }
+    const fuera = {}, orden = [];
+    for (let i = 0; i < ranking.length; i++) {
+      const n = normTituloMD(ranking[i].titulo);
+      const it = n ? porNorm[n] : null;
+      if (it && !fuera[it.id]) {
+        fuera[it.id] = 1;
+        if (ranking[i].motivo) it.porque = ("IA: " + ranking[i].motivo).slice(0, 120);
+        orden.push(it);
+      }
+    }
+    return orden.length >= 6 ? orden : null;
+  } catch (e) { log("para ti ia json: " + ((e && e.message) || e)); return null; }
+}
+
 // Arma (o reusa) la lista «Para ti». Sin series vinculadas quedan las
 // tendencias de AniList y el aviso honesto de vincular para afinar.
 async function paraTiComputar(forzar) {
@@ -13078,7 +13251,14 @@ async function paraTiComputar(forzar) {
   const edad = cache ? Date.now() - (cache.ts || 0) : Infinity;
   if (!forzar && cache && cache.pv === 4 && cache.sig === sig && Array.isArray(cache.items) &&
       (cache.motivo === "sin-vinculos" ? edad < 3600000 : edad < PARA_TI_TTL)) {
-    return { items: cache.items, motivo: cache.motivo || "" };
+    // v0.8.9 — LA ROTACIÓN DE SIEMPRE: aunque la caché esté fresca,
+    // cada apertura sirve una ventana DISTINTA del pozo (las no
+    // vistas primero). El reclamo de la persona era justo este:
+    // «tengo que estar dándole a actualizar para que me muestre
+    // nuevos». Ahora la rotación es gratis (cero red); cuando el pozo
+    // se agota (menos de 4 sin ver), se rearma abajo con red.
+    const rotada = paraTiRotar(cache);
+    if (rotada) return { items: rotada, motivo: cache.motivo || "" };
   }
   if (!base.length) {
     // v0.4.68 — sin vínculos también rota: se piden 20 de moda y las
@@ -13091,21 +13271,34 @@ async function paraTiComputar(forzar) {
     const tanda = tendencias.filter((m) => !vistosT[m.id])
       .concat(tendencias.filter((m) => vistosT[m.id]))
       .slice(0, 12);
+    // v0.8.9 — ventana y vistos también aquí: la rotación de cada
+    // apertura funciona igual sin vínculos.
+    const vistosSV = (cache && Array.isArray(cache.vistos)) ? cache.vistos.slice() : [];
+    for (let i = 0; i < tanda.length; i++) vistosSV.push(tanda[i].id);
     setJson("paraTi", { pv: 4, ts: Date.now(), sig: sig, base: 0,
-      motivo: "sin-vinculos", items: tanda });
+      motivo: "sin-vinculos", items: tanda, vistos: vistosSV.slice(-48),
+      ventana: tanda.map(function (x) { return x.id; }) });
     return { items: tanda, motivo: "sin-vinculos" };
   }
   // (1) Perfil y recomendaciones de la comunidad: una sola consulta
-  // con un alias por serie de la base.
+  // con un alias por serie de la base. v0.8.9 — DOS CAMBIOS: el
+  // mediaRecommendation trae también sus `genres` (para el bonus de
+  // afinidad), y el perfil se arma en DOS pases — primero el gusto
+  // (géneros y tags de tus series), y solo entonces las
+  // recomendaciones, ya puntuadas CONTRA ese gusto: una reco
+  // recomendada por muchos pero de géneros que no compartes deja de
+  // ganarle el puesto a una que sí calza con tu perfil.
   const alias = base.map((x, i) => "m" + i + ": Media(id: " + x.al + ") { genres " +
     "tags { name rank isGeneralSpoiler } " +
     "recommendations(sort: RATING_DESC, perPage: 10) { nodes { rating " +
-    "mediaRecommendation { " + PARA_CAMPOS + " } } } }").join(" ");
+    "mediaRecommendation { " + PARA_CAMPOS + " genres } } } }").join(" ");
   const j1 = await paraTiJson("query { " + alias + " }", null);
   const d1 = (j1 && j1.data) || {};
   const genC = {}, tagC = {}, recs = {};
   const baseIds = {};
   base.forEach((x) => { baseIds[x.al] = 1; });
+  const tuyos = paraTiTitulosTuyos();
+  // pase A: el gusto, puro.
   for (let i = 0; i < base.length; i++) {
     const m = d1["m" + i];
     if (!m) continue;
@@ -13118,25 +13311,42 @@ async function paraTiComputar(forzar) {
       if (tg && tg.name && !tg.isGeneralSpoiler)
         tagC[tg.name] = (tagC[tg.name] || 0) + w * (1 + ((tg.rank || 0) / 100));
     }
+  }
+  // (2) Los géneros y tags que más se repiten entre sus series: su
+  // gusto, para puntuar las recomendaciones y buscar series
+  // populares parecidas (con y sin +18).
+  const topGen = Object.keys(genC).sort((a, b) => genC[b] - genC[a]).slice(0, 4);
+  const topTag = Object.keys(tagC).sort((a, b) => tagC[b] - tagC[a]).slice(0, 6);
+  const genSet = {}; for (let i = 0; i < topGen.length; i++) genSet[topGen[i]] = 1;
+  const tagSet = {}; for (let i = 0; i < topTag.length; i++) tagSet[topTag[i]] = 1;
+  const gustosTxt = base.map(function (x) { return String(x.title || "").trim(); })
+    .filter(Boolean).slice(0, 8).join(", ");
+  const gustos = {};
+  let cand = [];
+  // pase B (v0.8.9): las recomendaciones, con su afinidad.
+  for (let i = 0; i < base.length; i++) {
+    const m = d1["m" + i];
+    if (!m) continue;
+    const w = base[i].peso;
     const nodos = (m.recommendations && m.recommendations.nodes) || [];
     for (let k = 0; k < nodos.length; k++) {
       const n = nodos[k];
       const r = n && n.mediaRecommendation;
       if (!r || !r.id || !(n.rating > 0) || baseIds[r.id]) continue;
-      if (!recs[r.id]) recs[r.id] = { item: paraTiItem(r,
-        "por «" + String(base[i].title || "").slice(0, 24) + "»"), puntos: 0, votos: 0 };
+      if (!recs[r.id]) {
+        const item = paraTiItem(r, "por «" + String(base[i].title || "").slice(0, 24) + "»");
+        // v0.8.9 — lo que ya está en tu biblioteca (favoritos,
+        // colecciones, historial), aunque no tenga vínculo con
+        // AniList, no se sugiere jamás.
+        if (tuyos[normTituloMD(alTitulo(item))]) continue;
+        recs[r.id] = { item: item, puntos: 0, votos: 0, afin: 0 };
+      }
       recs[r.id].puntos += w * (1 + (n.rating / 100));
       recs[r.id].votos += 1;
+      const rg = Array.isArray(r.genres) ? r.genres : [];
+      for (let g = 0; g < rg.length; g++) if (genSet[rg[g]]) recs[r.id].afin += 0.5;
     }
   }
-  // (2) Los géneros y tags que más se repiten entre sus series: su
-  // gusto, para buscar series populares parecidas (con y sin +18).
-  const topGen = Object.keys(genC).sort((a, b) => genC[b] - genC[a]).slice(0, 4);
-  const topTag = Object.keys(tagC).sort((a, b) => tagC[b] - tagC[a]).slice(0, 6);
-  const genSet = {}; for (let i = 0; i < topGen.length; i++) genSet[topGen[i]] = 1;
-  const tagSet = {}; for (let i = 0; i < topTag.length; i++) tagSet[topTag[i]] = 1;
-  const gustos = {};
-  let cand = [];
   // v0.4.57 — AniList espera los géneros como [String] (su ejemplo
   // oficial los declara así): [MediaGenre] era un HTTP 400 seguro y el
   // respaldo traía el mismo error de raíz. Sin géneros no se pregunta,
@@ -13177,7 +13387,10 @@ async function paraTiComputar(forzar) {
       if (tgs[t] && tgs[t].name && tagSet[tgs[t].name]) { pts += 1; matchT.push(tgs[t].name); }
     if (pts < 4) continue;
     const por = (matchG.slice(0, 2).join(" · ")) || (matchT.slice(0, 2).join(" · "));
-    gustos[m.id] = { item: paraTiItem(m, por), puntos: pts };
+    const itemG = paraTiItem(m, por);
+    // v0.8.9 — tampoco aquí se sugiere lo que ya es tuyo.
+    if (tuyos[normTituloMD(alTitulo(itemG))]) continue;
+    gustos[m.id] = { item: itemG, puntos: pts };
   }
   // (3) La mezcla, v0.4.68 — EL POZO QUE ROTA: primero las recos de
   // la comunidad (cuantas más series tuyas la recomiendan, mejor),
@@ -13202,7 +13415,7 @@ async function paraTiComputar(forzar) {
     }
   };
   const listaRec = Object.keys(recs).map((k) => recs[k])
-    .sort((a, b) => (b.votos - a.votos) || (b.puntos - a.puntos));
+    .sort((a, b) => (b.votos - a.votos) || (b.afin - a.afin) || (b.puntos - a.puntos));
   const listaGus = Object.keys(gustos).map((k) => gustos[k])
     .sort((a, b) => b.puntos - a.puntos);
   mete(listaRec, 12);
@@ -13219,10 +13432,28 @@ async function paraTiComputar(forzar) {
   const recorte = items.filter((x) => !x.ya).map((x) => x.item)
     .concat(items.filter((x) => x.ya).map((x) => x.item))
     .slice(0, 24);
+  // v0.8.9 — EL TOQUE DE LA IA: si SusejingIA está a mano, reordena el
+  // pozo candidato y le escribe a cada elegida su porqué en español;
+  // si no está o no responde, la lista algorítmica queda tal cual (la
+  // IA es un adorno, no una pata: «Para ti» funciona sin ella).
+  const ordenIa = await paraTiIaOrdenar(recorte, gustosTxt);
+  if (ordenIa && ordenIa.length >= 6) {
+    const idsIa = {};
+    for (let i = 0; i < ordenIa.length; i++) idsIa[ordenIa[i].id] = 1;
+    recorte = ordenIa.concat(recorte.filter(function (it) { return !idsIa[it.id]; })).slice(0, 24);
+  }
+  // v0.8.9 — LA VENTANA: se sirven 12 y quedan marcadas en `vistos`;
+  // la próxima apertura rota a las demás sin gastar red. El pozo
+  // entero (24) queda guardado en `items` para los toques (paraAbrir
+  // lee el pozo) y para el relleno de las próximas ventanas.
+  const ventana = recorte.slice(0, 12);
+  const vistosNuevos = (cache && Array.isArray(cache.vistos)) ? cache.vistos.slice() : [];
+  for (let i = 0; i < ventana.length; i++) vistosNuevos.push(ventana[i].id);
   const okGuardar = setJson("paraTi", { pv: 4, ts: Date.now(), sig: sig, base: base.length,
-    motivo: "", items: recorte });
+    motivo: "", items: recorte, vistos: vistosNuevos.slice(-48),
+    ventana: ventana.map(function (x) { return x.id; }) });
   if (!okGuardar) log("para ti sin guardar: almacén lleno");
-  return { items: recorte, motivo: "" };
+  return { items: ventana, motivo: "" };
 }
 
 // Lo de moda hoy en AniList (manga), para cuando no hay base o la
@@ -13292,10 +13523,17 @@ function paraCard(it, rail) {
 function paraTiRail() {
   const p = getJson("paraTi", null);
   const todos = (p && Array.isArray(p.items)) ? p.items : [];
-  const items = todos.slice(0, 8);
+  // v0.8.9 — el riel muestra la VENTANA servida (la que rota en cada
+  // apertura de Descubrir), no siempre las primeras 8 del pozo: lo
+  // que la persona acaba de ver arriba es lo que le espera en el riel.
+  const porId = {};
+  for (let i = 0; i < todos.length; i++) porId[todos[i].id] = todos[i];
+  const ventana = (p && Array.isArray(p.ventana) ? p.ventana : [])
+    .map(function (id) { return porId[id]; }).filter(Boolean);
+  const items = (ventana.length ? ventana : todos).slice(0, 8);
   if (items.length >= 3) return [
     // v0.7.0 — encabezado al estilo de video (color primario + insignia).
-    seccionHeader("Para ti", "For you", todos.length, "descubre", "descubreAbrir"),
+    seccionHeader("Para ti", "For you", ventana.length || todos.length, "descubre", "descubreAbrir"),
     { type: "SingleChildScrollView", key: "railPara", direction: "horizontal", padding: 16,
       children: [{ type: "Row", gap: 8,
         children: items.map((it) => paraCard(it, true)) }] },
@@ -13314,7 +13552,14 @@ function paraTiRail() {
 // La pantalla «Descubrir»: la lista completa con su porqué y el botón
 // de volver a buscar hoy.
 function descubreTree(p) {
-  const items = (p && Array.isArray(p.items)) ? p.items : [];
+  const todos = (p && Array.isArray(p.items)) ? p.items : [];
+  // v0.8.9 — la pantalla muestra la VENTANA servida (la rotación de
+  // cada apertura), con el pozo como respaldo si no hay ventana aún.
+  const porId = {};
+  for (let i = 0; i < todos.length; i++) porId[todos[i].id] = todos[i];
+  const ventana = (p && Array.isArray(p.ventana) ? p.ventana : [])
+    .map(function (id) { return porId[id]; }).filter(Boolean);
+  const items = ventana.length ? ventana : todos;
   const base = (p && p.base) || 0;
   if (!p || typeof p !== "object" || !p.ts) {
     return { type: "Column", padding: 32, gap: 12, crossAxisAlignment: "center", children: [
