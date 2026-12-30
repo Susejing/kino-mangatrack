@@ -1259,7 +1259,14 @@
 // pantalla de Recomendaciones IA abre CON la respuesta en la mano (el
 // toque espera a SusejingIA, y la pantalla de carga gana su botón
 // Reintentar: nunca más un «Pidiendo…» sin salida).
-const VERSION = "0.8.10";
+// 0.8.11 «LA RESPUESTA RÁPIDA»: NINGÚN evento se pasa del presupuesto
+// de 20 s de Kino (la lección del «tumbó el plugin»: el armado de
+// «Para ti» corría 30-40 s y Kino derribaba la pantalla): todas las
+// carreras quedan en 13 s y si algo tarda, se abre con lo guardado y
+// el Registro cuenta qué se quedó lento. Y la IA lee los gustos de
+// VERDAD: favoritos, colecciones e historial (antes solo favoritos,
+// y quien guarda todo en colecciones recibía los populares de siempre).
+const VERSION = "0.8.11";
 // v0.8.10 — espera larga por TROZOS: kino.sleep solo acepta 0..5000 ms,
 // así que las carreras de 8/12/20/40 s esperan en cuotas de 5 s (una
 // cuota que falle por límite ya no revienta la carrera entera).
@@ -9788,13 +9795,41 @@ function iaErrorTxt(e) {
   if (code.indexOf("unavailable") >= 0) return "Ningún motor de IA está disponible ahora. Revisa las llaves en SusejingIA.";
   return "La IA no respondió (" + code.slice(0, 60) + "). Toca Reintentar.";
 }
+// v0.8.11 — LOS GUSTOS DE VERDAD: la pantalla IA antes solo miraba
+// FAVORITOS, y quien guarda sus series en colecciones (o solo lee del
+// historial) llegaba con las manos vacías: SusejingIA recibía «sin
+// favoritos» y contestaba con los populares de siempre (One Piece,
+// Death Note…). Ahora se leen favoritos (peso 3), colecciones (2) e
+// historial (1), sin repetidos, los más queridos primero.
+function iaGustos() {
+  const visto = {}, notas = [];
+  const mete = (t, peso) => {
+    const limpio = String(t || "").trim().slice(0, 80);
+    if (!limpio) return;
+    const n = normTituloMD(limpio);
+    if (!n || visto[n]) return;
+    visto[n] = 1;
+    notas.push({ t: limpio, peso: peso });
+  };
+  const fs = favs();
+  for (let i = 0; i < fs.length; i++) mete(fs[i].title, 3);
+  const cs = cols();
+  for (const nom in cs) {
+    const items = (cs[nom] && cs[nom].items) || {};
+    for (const u in items) mete(items[u].title, 2);
+  }
+  const h = hist();
+  for (const u in h) mete(h[u].title, 1);
+  notas.sort((a, b) => b.peso - a.peso);
+  return notas.slice(0, 15).map((x) => x.t);
+}
 async function iaPedir() {
   if (typeof kino.plugins !== "object" || !kino.plugins || typeof kino.plugins.callAll !== "function") {
     const e = new Error("sin_federacion"); e.code = "sin_federacion"; throw e;
   }
-  const gustos = favs().map(function (f) { return String((f && (f.title || f.nombre || f.titulo)) || "").trim(); }).filter(function (x) { return x; }).slice(0, 12);
+  const gustos = iaGustos();
   const base = gustos.length
-    ? "Recomienda 8 mangas parecidos a estos que le gustan: " + gustos.join(", ") + "."
+    ? "Recomienda 8 series PARECIDAS a estas que la persona ya lee y le gustan (mismo género, tono y ambientación; pueden ser manga, manhwa o manhua; NO repitas NINGUNA de la lista ni le des los clásicos que todo el mundo nombra: quiero descubrimiento a partir de SUS gustos): " + gustos.join(", ") + "."
     : "Recomienda 8 mangas populares y variados, de distintos géneros.";
   const prompt = base + ' Responde SOLO un JSON con esta forma exacta: {"lista":[{"titulo":"nombre del manga","motivo":"por qué, en una frase corta"}]}. Sin texto fuera del JSON.';
   const rs = await kino.plugins.callAll("sia", "askJson", {
@@ -10925,12 +10960,13 @@ export async function screenEvent(ev) {
       if (r.name === "ia") {
         log("ia: abriendo pantalla");
         try {
-          // v0.5.10 — tope de 20s: si SusejingIA no responde (sin llave y
+          // v0.5.10 — tope: si SusejingIA no responde (sin llave y
           // Kilo saturado), la pantalla avisa en vez de quedarse pidiendo
           // para siempre. La respuesta tardía se descarta.
+          // v0.8.11 — 13 s (antes 20): a los 20 Kino ya mató el evento.
           const ria0 = await Promise.race([
             iaCargar(state, false),
-            mtEspera(20000)
+            mtEspera(13000)
           ]);
           if (!ria0) {
             log("ia: abierto sin respuesta en 20s");
@@ -11934,9 +11970,13 @@ export async function screenEvent(ev) {
     // pantalla Descubrir; «Buscar de nuevo» las recalcula hoy mismo.
     if (name === "descubreAbrir") {
       try {
+        // v0.8.11 — 13 s, NO 40: Kino mata el screenEvent a los 20 s
+        // y con 40 la carrera perdía SIEMPRE (el «tumbó el plugin» del
+        // 30-dic). A los 13 s se abre con la última tanda buena y el
+        // armado lento queda en el Registro para la próxima.
         const r = await Promise.race([
           paraTiComputar(false),
-          mtEspera(40000).then(function () { throw kino.error("timeout", "AniList no respondió a tiempo."); })
+          mtEspera(13000).then(function () { throw kino.error("timeout", "AniList no respondió a tiempo."); })
         ]);
         return { state: { paraTk: Date.now() }, route: { push: "descubre" },
           toast: r.motivo === "sin-vinculos"
@@ -11966,14 +12006,22 @@ export async function screenEvent(ev) {
       }
     }
     if (name === "descubreRefrescar") {
+      // v0.8.11 — el mismo presupuesto de 13 s que descubreAbrir: este
+      // botón TAMBIÉN corre en un screenEvent de 20 s y antes podía
+      // pasarse (sin carrera propia) y tumbar el plugin.
       try {
-        const r = await paraTiComputar(true);
+        const r = await Promise.race([
+          paraTiComputar(true),
+          mtEspera(13000).then(function () { throw kino.error("timeout", "AniList no respondió a tiempo."); })
+        ]);
         return { state: { paraTk: Date.now() },
           toast: r.motivo === "sin-vinculos"
             ? "Sin series vinculadas no hay gusto que leer: mientras, lo de moda."
             : "✓ " + r.items.length + " sugerencias." };
       } catch (e) {
-        return { toast: (e && e.userMessage) || "No se pudieron actualizar. Inténtalo de nuevo." };
+        log("para ti refrescar falló: " + ((e && (e.code || e.userMessage || e.message)) || e));
+        return { state: { paraTk: Date.now() },
+          toast: (e && e.userMessage) || "AniList tardó demasiado: te dejo las sugerencias de antes. Inténtalo en un rato." };
       }
     }
     // v0.4.58 — Mi AniList: la cuenta de la persona dentro del plugin.
@@ -12205,7 +12253,7 @@ export async function screenEvent(ev) {
       log("ia: toque recibido, cargando aquí");
       let ria1 = null;
       try {
-        ria1 = await Promise.race([iaCargar(state, false), mtEspera(20000)]);
+        ria1 = await Promise.race([iaCargar(state, false), mtEspera(13000)]);
       } catch (eIa1) {
         log("ia: fallo toque " + ((eIa1 && (eIa1.code || eIa1.message)) || eIa1));
         ria1 = { state: { iaLista: null, iaDe: "", iaError: iaErrorTxt(eIa1) } };
@@ -12223,7 +12271,7 @@ export async function screenEvent(ev) {
       try {
         ria1 = await Promise.race([
           iaCargar(state, true),
-          mtEspera(20000)
+          mtEspera(13000)
         ]);
       } catch (eIa1) { ria1 = null; }
       if (!ria1) ria1 = { state: { iaLista: state.iaLista || null, iaError: "SusejingIA tardó demasiado en responder. Inténtalo otra vez en un momento." } };
@@ -13261,14 +13309,18 @@ async function paraTiBase() {
       if (esp && esp.al) al = esp.al;
     }
     // v0.8.10 — el rescate por título YA NO PUEDE TENER LA PANTALLA
-    // rehén: máximo 3 (antes 6), cada uno con tope de 8 s (una fuente
-    // lenta no detiene el armado; el Registro cuenta cuál se pasó).
-    if (!al && rescates < 3) {
+    // rehén. v0.8.11 — PRESUPUESTO: Kino mata todo screenEvent a los
+    // 20 s, así que aquí se gastan máximo 2 rescates de 5 s (10 s):
+    // el armado entero de «Para ti» tiene que quedar listo antes de
+    // los 13 s de la carrera global de descubreAbrir (la lección del
+    // «tumbó el plugin» del 30-dic: 3 rescates de 8 s + la IA sin
+    // tope = 30 s y Kino derriba la pantalla).
+    if (!al && rescates < 2) {
       rescates++;
       try {
         const ids = await Promise.race([
           idsPorTitulo(tituloLimpioMD(it.title) || it.title),
-          mtEspera(8000)
+          mtEspera(5000)
         ]);
         if (ids && ids.al) al = ids.al;
         else log("para ti rescate " + rescates + " sin ids a tiempo («" + it.title.slice(0, 30) + "»)");
@@ -13346,10 +13398,16 @@ async function paraTiIaOrdenar(recorte, gustosTxt) {
     const prompt = "Una persona lee manga. Le gustan: " + (gustosTxt || "varios mangas populares") +
       ". De esta lista de candidatos: " + candidatas.join(" | ") +
       '. Elige los 12 MÁS adecuados a sus gustos, de mejor a peor. Responde SOLO un JSON exacto: {"ranking":[{"titulo":"nombre exacto de la lista","motivo":"por qué, una frase corta en español"}]}. Sin texto fuera del JSON.';
-    rs = await kino.plugins.callAll("sia", "askJson", {
-      prompt: prompt,
-      system: "Eres un recomendador experto de manga. Respondes únicamente JSON válido, sin markdown."
-    }, { only: ["susejing/susejingia"] });
+    // v0.8.11 — TOPE a la IA aquí también: sin esto el callAll podía
+    // comerse 20-30 s solo (presupuesto de screenEvent: 20 s); si no
+    // llega a tiempo, el orden algorítmico queda tal cual.
+    rs = await Promise.race([
+      kino.plugins.callAll("sia", "askJson", {
+        prompt: prompt,
+        system: "Eres un recomendador experto de manga. Respondes únicamente JSON válido, sin markdown."
+      }, { only: ["susejing/susejingia"] }),
+      mtEspera(6000).then(function () { return null; })
+    ]);
   } catch (e) { log("para ti ia: " + ((e && (e.code || e.message)) || e)); return null; }
   try {
     const buena = (rs || []).find(function (e) { return e && e.ok && e.value && typeof e.value.json === "string"; });
@@ -13444,7 +13502,7 @@ async function paraTiComputar(forzar) {
   // pasó, para no volver a adivinar.
   let j1 = null;
   try { j1 = await Promise.race([
-    paraTiJson("query { " + alias + " }", null), mtEspera(8000) ]); }
+    paraTiJson("query { " + alias + " }", null), mtEspera(6000).then(function () { return null; }) ]); }
   catch (eJ1) { log("para ti perfil AniList: " + ((eJ1 && (eJ1.code || eJ1.message)) || eJ1)); }
   const d1 = (j1 && j1.data) || {};
   const genC = {}, tagC = {}, recs = {};
