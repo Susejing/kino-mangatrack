@@ -1232,7 +1232,13 @@
 // para contenido fijo abajo). navItemsDe queda definido sin usos: es
 // el camino de reversión a la barra nativa.
 
-const VERSION = "0.8.7";
+// 0.8.8 «EL BUSCADOR Y LA BARRA»: el buscador vacío curado de raíz (los
+// resultados viajaban ANIDADOS entre los hijos del Column y el pintor no
+// aplana: nunca se dibujaban), la barra de abajo FLOTANTE en cápsula, la
+// portada del detalle HORIZONTAL a todo el ancho, y los dos
+// INVALID_OUTPUT del monitor curados (kino.error sin throw y poster/ref
+// del widget sin sanéar).
+const VERSION = "0.8.8";
 // 0.8.7 «LA PROPINA»: botón «Donar» en el Inicio, bajo el destacado de
 // hoy, como la casa de Kinora — abre el Ko-fi de Susejing y Kino pide
 // confirmación antes de salir al enlace.
@@ -5416,13 +5422,20 @@ export async function search(q) {
     for (let i = 0; i < caras.length && items.length < 20; i++) {
       const c = caras[i];
       if (!c || !c.url || !c.title) continue;
+      // v0.8.8 — el monitor reportaba INVALID_OUTPUT en search: el
+      // contrato exige poster http/https de ≤2048 y ref de ≤4096; un
+      // poster relativo o un ref kilométrico tumbaba la respuesta.
+      // Cada ítem se sanéa; el poster malo se omite (la ficha vive).
+      const ref = String(c.url);
+      if (ref.length > 4096) continue;
+      const poster = String(c.poster || "");
       items.push({
-        id: idDeRef(c.url),
-        ref: c.url,
+        id: idDeRef(ref),
+        ref: ref,
         title: String(c.title).slice(0, 200),
         kind: "series",
-        poster: c.poster || undefined,
-        open: { screen: { route: "detail", args: { url: c.url } } },
+        poster: (/^https?:\/\/[^\s]+$/i.test(poster) && poster.length <= 2048) ? poster : undefined,
+        open: { screen: { route: "detail", args: { url: ref } } },
       });
     }
     return items;
@@ -5437,16 +5450,19 @@ export async function episodes(ref) {
   if (!await sjTgVivo()) throw sjTgPorton();
   try {
     const url = (ref && typeof ref === "object") ? String(ref.url || ref.ref || "") : String(ref || "");
-    if (!url) kino.error("not_found", "episodes: sin ref");
+    // v0.8.8 — el monitor reportaba INVALID_OUTPUT aquí: kino.error
+    // DEVUELVE el error (no lo lanza); sin throw la función seguía de
+    // largo y contestaba un episodes vacío. Ahora se lanza de verdad.
+    if (!url) throw kino.error("not_found", "episodes: sin ref");
     const r = await cargarSerie(url, false);
-    if (r && r.toast) kino.error("not_found", r.toast);
+    if (r && r.toast) throw kino.error("not_found", r.toast);
     const d = (r && r.state && r.state.detail) ? r.state.detail : null;
     let caps = d && Array.isArray(d.chapters) ? d.chapters : [];
     if (!caps.length) {
       const guardados = getJsonCache("caps:" + url, null);
       if (Array.isArray(guardados) && guardados.length) caps = guardados;
     }
-    if (!caps.length) kino.error("not_found", "Sin capítulos todavía.");
+    if (!caps.length) throw kino.error("not_found", "Sin capítulos todavía.");
     const eps = [];
     const usados = Object.create(null);
     for (let i = 0; i < caps.length && eps.length < 600; i++) {
@@ -5460,11 +5476,14 @@ export async function episodes(ref) {
       usados[num] = true;
       eps.push({ number: num, ref: c.url, title: "Cap. " + num });
     }
-    if (!eps.length) kino.error("not_found", "Sin capítulos todavía.");
+    if (!eps.length) throw kino.error("not_found", "Sin capítulos todavía.");
     log("episodes: " + eps.length + " capítulos");
     return { episodes: eps };
   } catch (e) {
-    kino.error("network", "episodes: " + ((e && e.message) || e));
+    // v0.8.8 — segunda mitad del INVALID_OUTPUT: este catch se tragaba
+    // TODO (incluidos los kino.error lanzados arriba) y la función
+    // devolvía undefined. Ahora re-lanza: el error de verdad, siempre.
+    throw (e && e.code) ? e : kino.error("network", "episodes: " + ((e && e.message) || e));
   }
 }
 
@@ -9192,21 +9211,28 @@ function detailTree(state) {
         onPressed: { event: "popBack" } },
     ] };
   }
+  // v0.8.8 — LA PORTADA DEL DETALLE, RECTA Y A SANGRE (pedido de la
+  // persona): HORIZONTAL, a todo el ancho y cubriendo el espacio que
+  // dejaba la miniatura vertical; recorte 16:9 con el foco arriba,
+  // igual que el banner de la casa. Sin width: se estira sola.
   const cover = meta.poster
-    ? { type: "Image", url: imgLocalDe(meta.poster) || meta.poster, width: { compact: 120, expanded: 160 },
-        aspect: "2:3", fit: "cover", focus: "top",
+    ? { type: "Image", key: "portadaDetalle", url: imgLocalDe(meta.poster) || meta.poster,
+        aspect: "16:9", fit: "cover", focus: "top",
         alt: meta.title, fallback: { type: "Icon", name: "list" } }
-    : { type: "Icon", name: "list" };
+    : { type: "Icon", name: "list", key: "portadaDetalle" };
   // v0.4.35 — la portada del detalle de una serie con muro, con su
   // presentación para el pintor nuevo (la copia local convertida sigue
   // ganando si existe: esta es su red de respaldo).
   const hdrsC = imgHeadersDeUrl(d.url);
   if (hdrsC && meta.poster) cover.headers = hdrsC;
+  // v0.8.8 — la cabecera pasa de fila (miniatura al lado de la info)
+  // a COLUMNA: primero la portada horizontal a todo el ancho, debajo
+  // la info completa. Sin espacios muertos: la portada lo tapa todo.
   const head = {
-    type: "Row", gap: 16, padding: 16, crossAxisAlignment: "start", stackOnNarrow: true,
+    type: "Column", key: "cabeceraDetalle", crossAxisAlignment: "stretch",
     children: [
       cover,
-      { type: "Column", gap: 8, flex: 2, crossAxisAlignment: "start", children: [
+      { type: "Column", key: "infoDetalle", gap: 8, padding: 16, crossAxisAlignment: "start", children: [
         { type: "Text", text: meta.title || d.url, style: "h2" },
         { type: "Text", text: chapters.length + " capítulos",
           textEn: chapters.length + " chapters", color: "muted", style: "caption" },
@@ -9256,7 +9282,6 @@ function detailTree(state) {
           ],
         },
       ].filter(Boolean) },
-
     ],
   };
   // Lista única estilo Yuri Online: un ListView con head + contador + un
@@ -9821,16 +9846,22 @@ function searchTree(state) {
       title: en18 ? "Buscar en " + fuente18Activa().nombre + " (18+)" : "Buscar manga",
       titleEn: en18 ? "Search on " + fuente18Activa().nombre + " (18+)" : "Search manga",
       actions: [] },
+    // v0.8.8 — EL BUSCADOR VACÍO, curado de raíz: los resultados iban como
+    // ARREGLO ANIDADO entre los hijos del Column y el contrato no aplana
+    // (children son NODOS): la cuadrícula jamás se dibujaba, aunque el
+    // toast cantara «30 resultados». Ahora todo va PLANO, un nodo por hijo.
     body: { type: "SingleChildScrollView", key: "searchBody", children: [{
-      type: "Column", children: [
-        { type: "Form", key: "search", onSubmitted: "search", gap: 8, padding: 16, children: hijosBusca },
-        results
-          ? (results.length ? [seccionHeader("Resultados", "Results", results.length),
-              gridOf(decoraNueva(results), VACIO_BUSQUEDA)] : VACIO_BUSQUEDA)
-          : { type: "Text", text: "Escribe un título y pulsa Buscar.",
-              textEn: "Type a title and press Search.", color: "muted", padding: 16 },
-      ] },
-    ] },
+      type: "Column", children: (function () {
+        const buscaHijos = [{ type: "Form", key: "search", onSubmitted: "search", gap: 8, padding: 16, children: hijosBusca }];
+        if (results) {
+          if (results.length) {
+            buscaHijos.push(seccionHeader("Resultados", "Results", results.length));
+            buscaHijos.push(gridOf(decoraNueva(results), VACIO_BUSQUEDA));
+          } else buscaHijos.push(VACIO_BUSQUEDA);
+        } else buscaHijos.push({ type: "Text", text: "Escribe un título y pulsa Buscar.",
+          textEn: "Type a title and press Search.", color: "muted", padding: 16 });
+        return buscaHijos;
+      })() }] },
   };
 
 }
@@ -10498,15 +10529,25 @@ function tabCasa(key, icono, label, labelEn, activa, conteo) {
 function barraCasaDe(tab, insBottom) {
   let nFavs = 0;
   try { nFavs = favs().length; } catch (e) { log("insignia favs: " + ((e && e.message) || e)); }
-  return { type: "Row", key: "navCasa", background: "primary",
-    padding: { x: 8, y: 8, bottom: insBottom || 0 }, gap: 4,
-    mainAxisAlignment: "spaceAround", crossAxisAlignment: "center",
-    children: [
-      tabCasa("inicio", "movie", "Inicio", "Home", tab === "inicio", 0),
-      tabCasa("estanteria", "bookmark", "Estantería", "Shelf", tab === "estanteria", nFavs),
-      tabCasa("rankings", "star", "Rankings", "Rankings", tab === "rankings", 0),
-      tabCasa("yo", "person", "Mi espacio", "My space", tab === "yo", 0)
-    ] };
+  // v0.8.8 — LA BARRA FLOTANTE, el estilo que pidió la persona (las
+  // apps de manga de sus capturas): la fila de siempre dentro de una
+  // Card flush en cápsula (borderRadius full), con margen a los lados
+  // y abajo (respeta la zona segura del teléfono: insBottom) y sombra
+  // suave (elevation): parece despegada del borde, flotando sobre el
+  // contenido. El color sigue siendo el del tema y la pestaña activa
+  // la píldora rellena de siempre.
+  return { type: "Card", key: "navCasaCard", flush: true, elevation: 6,
+    borderRadius: "full",
+    margin: { x: 12, bottom: 12 + (insBottom || 0) },
+    children: [{ type: "Row", key: "navCasa", background: "primary",
+      padding: { x: 8, y: 8 }, gap: 4, borderRadius: "full",
+      mainAxisAlignment: "spaceAround", crossAxisAlignment: "center",
+      children: [
+        tabCasa("inicio", "movie", "Inicio", "Home", tab === "inicio", 0),
+        tabCasa("estanteria", "bookmark", "Estantería", "Shelf", tab === "estanteria", nFavs),
+        tabCasa("rankings", "star", "Rankings", "Rankings", tab === "rankings", 0),
+        tabCasa("yo", "person", "Mi espacio", "My space", tab === "yo", 0)
+      ] }] };
 }
 
 // v0.8.2 — el cuerpo de cada pestaña, listo para la columna de la casa:
@@ -13306,12 +13347,14 @@ function descubreTree(p) {
             labelText: "Buscar de nuevo", labelTextEn: "Search again",
             onPressed: { event: "descubreRefrescar" } },
         ] },
-        items.length ? [seccionHeader("Sugerencias para ti", "Suggestions for you", items.length),
+        // v0.8.8 — mismo bug del buscador: el par header+cuadrícula iba
+        // ANIDADO y nunca se dibujaba. Con el spread queda plano.
+        ...(items.length ? [seccionHeader("Sugerencias para ti", "Suggestions for you", items.length),
           { type: "ListView", key: "paraGrid",
           columns: { compact: 2, medium: 3, expanded: 4 },
           items: items.map((it) => paraCard(it)) }] :
-          { type: "Text", text: "Sin sugerencias todavía.",
-            textEn: "No suggestions yet.", color: "muted", padding: 16 },
+          [{ type: "Text", text: "Sin sugerencias todavía.",
+            textEn: "No suggestions yet.", color: "muted", padding: 16 }]),
       ].filter(Boolean) }] },
   };
 }

@@ -72,6 +72,7 @@ No pide cuentas de ningún sitio: lee lo que los sitios sirven sin sesión, como
 
 ## Historial de versiones (lo esencial)
 
+- **0.8.8 — «el buscador y la barra»** — el buscador se curó de una vez: los resultados existían pero nunca se dibujaban (la cuadrícula viajaba anidada y el pintor de Kino no aplana arreglos: solo el toast cantaba «N resultados» sobre una pantalla vacía). La barra de abajo se volvió **flotante** (cápsula redondeada con sombra, despegada del borde, como las apps de manga de moda). La portada del detalle de cada manga ahora es **horizontal, recta y a todo el ancho** (recorte 16:9 con foco arriba), sin la miniatura vertical ni su espacio muerto. Y los dos INVALID_OUTPUT del monitor curados: los ítems del widget del buscador global se sanéan (poster http/https válido, ref con tope) y `kino.error` se lanza de verdad en `episodes`.
 - **0.4.13** — primera versión con pantalla propia.
 - **0.4.23–0.4.27** — lector en tira y por páginas con retomar página, «Ver más» en cada sección del Inicio, buscador de LeerCapitulo reparado, capítulos recientes de verdad.
 - **0.4.28** — entra **ManhwaWeb** (séptima fuente) y las secciones de «Ver más» paginan.
@@ -83,7 +84,7 @@ No pide cuentas de ningún sitio: lee lo que los sitios sirven sin sesión, como
 - **0.4.73** — **el puente y el lector amplio**: cuando Kino niega el directo a www.leercapitulo.co y a la API de MangaDex, ambas viajan por el puente del traductor de Google (*.translate.goog entra a la lista de hosts — al actualizar, el teléfono pedirá re-aprobarla); y la plantilla nueva de LectorXd ya no deja la portada casi vacía: un lector amplio de imágenes (srcset/picture/background) repecha las tarjetas, con la cadena estrecho → amplio → cuadrícula del catálogo.
 - **0.4.77** — **la portada de casa**: la lupa confesó el secreto del vecino: la portada de Recientes viaja en el atributo `data-home-cover-src` (site Astro, con un `src` SVG data: de mentira); los tres lectores de caras (estrecho, amplio y catálogo) aprenden el atributo y la casa se viste sola. Sin hosts nuevos, sin re-aprobación.
 - **0.4.76** — **la lupa**: el Registro del teléfono enseña ahora el vocabulario completo de imágenes de cada zona del Inicio (data-src, perezosos, .avif/.webp/.jpg), la primera etiqueta img entera de «Recientes» y la huérfana a 720 letras — diagnóstico puro para clavar la cura de los pulgares con datos, no con adivinanzas.
-- **0.4.75** — **el pulgar propio**: la primera prueba del donante vistió «Populares de hoy» entera, pero los pulgares de «Recientes» seguían sin portada: el sitio guarda cada pulgar en una ancla propia cerrada antes del título y la frontera de la 0.4.74 lo rechazaba por honesta; ahora la frontera la pesa (ancla cerrada sin título ni otra ancla = el pulgar de esta tarjeta), entran los atributos perezosos `data-lazy`/`data-original`, y el Registro del teléfono deja la huella del HTML de las huérfanas por si el sitio inventa otra forma.
+- **0.4.75** — **el pulgar propio**: la primera prueba del donante vistió «Populares de hoy» entera, pero los pulgares de «Recientes» seguían sin portada: el sitio guarda cada pulgar en un ancla propia cerrada antes del título y la frontera de la 0.4.74 lo rechazaba por honesta; ahora la frontera la pesa (ancla cerrada sin título ni otra ancla = el pulgar de esta tarjeta), entran los atributos perezosos `data-lazy`/`data-original`, y el Registro del teléfono deja la huella del HTML de las huérfanas por si el sitio inventa otra forma.
 - **0.4.74** — **el donante de caras**: el Inicio de LectorXd ya llenaba sus rieles con la plantilla nueva, pero las tarjetas salían sin portada (la condición del amplio ya no disparaba); ahora el lector amplio siempre se corre y le dona la portada a las huérfanas, y el lector estrecho aprendió a leer `<picture>/<source srcset>`, el srcset de la propia imagen y el fondo pintado — sin pedidos extra.
 
 ## Créditos
@@ -98,4 +99,3 @@ No pide cuentas de ningún sitio: lee lo que los sitios sirven sin sesión, como
 ## Licencia
 
 Código bajo la **GPL-3.0**: puedes usarlo y modificarlo, pero tu versión debe seguir abierta y con crédito. © 2026 **Susejing** (Bogotá, Colombia). El texto completo está en el archivo [LICENSE](LICENSE).
-
