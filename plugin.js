@@ -1249,7 +1249,29 @@
 // en tu biblioteca, las recomendaciones de la comunidad ganan puntos
 // por afinidad de géneros, y si SusejingIA está a mano, la IA reordena
 // el pozo y escribe su porqué en cada tarjeta.
-const VERSION = "0.8.9";
+// 0.8.10 «EL RANGO LARGO»: el buscador PAGINA («‹ Anterior / Siguiente
+// ›», hasta donde llegue la búsqueda: MangaDex, InManga, MangaBall,
+// ManhwaWeb, LeerCapitulo y LectorXd con páginas de verdad; Mangas.in,
+// MangaOni y ShadeManga no exponen páginas y quedan honestas en una),
+// «Para ti» a prueba de tropiezos (AniList caído o lento ya no deja la
+// pantalla cerrada: se abre con lo último guardado, la base se rescata
+// con tope de tiempo y cada etapa avisa al Registro dónde falló) y la
+// pantalla de Recomendaciones IA abre CON la respuesta en la mano (el
+// toque espera a SusejingIA, y la pantalla de carga gana su botón
+// Reintentar: nunca más un «Pidiendo…» sin salida).
+const VERSION = "0.8.10";
+// v0.8.10 — espera larga por TROZOS: kino.sleep solo acepta 0..5000 ms,
+// así que las carreras de 8/12/20/40 s esperan en cuotas de 5 s (una
+// cuota que falle por límite ya no revienta la carrera entera).
+async function mtEspera(ms) {
+  let falta = Math.max(0, ms | 0);
+  while (falta > 0) {
+    const trozo = falta > 5000 ? 5000 : falta;
+    await kino.sleep(trozo);
+    falta -= trozo;
+  }
+  return null;
+}
 // 0.8.7 «LA PROPINA»: botón «Donar» en el Inicio, bajo el destacado de
 // hoy, como la casa de Kinora — abre el Ko-fi de Susejing y Kino pide
 // confirmación antes de salir al enlace.
@@ -2097,11 +2119,14 @@ function mwUltimos(j, max) {
   return out;
 }
 
-async function mwBuscar(q) {
+// v0.8.10 — página de la biblioteca de ManhwaWeb (page= 0-based, la
+// misma del catálogo; retrocompatible).
+async function mwBuscar(q, pagina) {
   const qq = String(q || "").trim();
   if (qq.length < 3) return [];
+  const pag = Math.max(1, parseInt(pagina, 10) || 1);
   const j = await mwGet("/manhwa/library?buscar=" + encodeURIComponent(qq) +
-    "&estado=&tipo=&erotico=no&demografia=&order_item=alfabetico&order_dir=desc&page=0&generes=");
+    "&estado=&tipo=&erotico=no&demografia=&order_item=alfabetico&order_dir=desc&page=" + (pag - 1) + "&generes=");
   return mwCards(j, 30);
 }
 
@@ -2109,11 +2134,13 @@ async function mwBuscar(q) {
 // erotico=si y buscar= (el teléfono la lee desde la 0.4.60: es el riel
 // +18). mwCards SALTA las +18 (las manda a su lista aparte), así que
 // las tarjetas se mapean a mano, igual que hace el riel.
-async function mwBuscarAdultos(q) {
+// v0.8.10 — página también en la búsqueda +18 de ManhwaWeb.
+async function mwBuscarAdultos(q, pagina) {
   const qq = String(q || "").trim();
   if (qq.length < 3) return [];
+  const pag = Math.max(1, parseInt(pagina, 10) || 1);
   const j = await mwGet("/manhwa/library?buscar=" + encodeURIComponent(qq) +
-    "&estado=&tipo=&erotico=si&demografia=&order_item=alfabetico&order_dir=desc&page=0&generes=");
+    "&estado=&tipo=&erotico=si&demografia=&order_item=alfabetico&order_dir=desc&page=" + (pag - 1) + "&generes=");
   const arr = (j && j.data) || [];
   const out = [];
   const seen = {};
@@ -2456,10 +2483,13 @@ function mbRuta(q, page, sortBy, lax) {
     + "&tag_mode=AND&included_tags=&excluded_tags=";
 }
 
-async function mbBuscar(q, lax) {
+// v0.8.10 — página de la API de MangaBall (page= de mbRuta, la misma del
+// catálogo; retrocompatible).
+async function mbBuscar(q, lax, pagina) {
   const qq = String(q || "").trim();
   if (qq.length < 2) return [];
-  const j = await mbGet(mbRuta(qq, 1, "lastupdate", !!lax));
+  const pag = Math.max(1, parseInt(pagina, 10) || 1);
+  const j = await mbGet(mbRuta(qq, pag, "lastupdate", !!lax));
   return mbCards(j, 30);
 }
 
@@ -6389,18 +6419,23 @@ function mdQuery(extra, offset, limit) {
   return "/manga" + p;
 }
 
-async function mdSearch(q) {
-  const j = await mdJson(mdQuery("title=" + encodeURIComponent(q) + "&order[relevance]=desc", 0, 30));
+// v0.8.10 — PÁGINAS EN LA BÚSQUEDA: el parámetro `pagina` (1-based) es
+// opcional y retrocompatible (los viejos llamadores siguen en página 1).
+// MangaDex pagina por offset de su API.
+async function mdSearch(q, pagina) {
+  const pag = Math.max(1, parseInt(pagina, 10) || 1);
+  const j = await mdJson(mdQuery("title=" + encodeURIComponent(q) + "&order[relevance]=desc", (pag - 1) * 30, 30));
   return mdCards(j, 30);
 }
 
 // v0.4.100 — búsqueda SOLO +18 de MangaDex: la API filtra de verdad por
 // contentRating (erotica + pornographic, SIN safe). A diferencia de
-// ManhwaWeb aquí mdCards sirve tal cual.
-async function mdBuscarAdultos(q) {
+// ManhwaWeb aquí mdCards sirve tal cual. v0.8.10: página por offset.
+async function mdBuscarAdultos(q, pagina) {
+  const pag = Math.max(1, parseInt(pagina, 10) || 1);
   const j = await mdJson("/manga?includes[]=cover_art" +
     "&contentRating[]=erotica&contentRating[]=pornographic" +
-    "&availableTranslatedLanguage[]=es&limit=30&order[relevance]=desc" +
+    "&availableTranslatedLanguage[]=es&limit=30&offset=" + ((pag - 1) * 30) + "&order[relevance]=desc" +
     "&title=" + encodeURIComponent(q));
   return mdCards(j, 30);
 }
@@ -6600,8 +6635,10 @@ function imCards(html, max) {
   return out;
 }
 
-async function imBuscar(q) {
-  return imCards(await imPostForm("/manga/getMangasConsultResult", q, 1, 0, 30), 30);
+// v0.8.10 — página por skip del formulario de InManga (retrocompatible).
+async function imBuscar(q, pagina) {
+  const pag = Math.max(1, parseInt(pagina, 10) || 1);
+  return imCards(await imPostForm("/manga/getMangasConsultResult", q, 1, (pag - 1) * 30, 30), 30);
 
 }
 
@@ -9807,6 +9844,12 @@ function iaTree(state) {
   if (state.iaError) hijos.push({ type: "Text", text: state.iaError, textEn: state.iaError, style: "caption", color: "muted", padding: 16 });
   if (!lista) {
     hijos.push({ type: "Text", text: "Pidiendo recomendaciones a SusejingIA…", textEn: "Asking SusejingIA for recommendations…", padding: 16 });
+    // v0.8.10 — salida de la pantalla de carga: si SusejingIA no
+    // contesta, el botón reintenta aquí mismo; nunca más «Pidiendo…»
+    // sin salida (la respuesta lenta que llegue después se guarda en
+    // la despensa para el próximo intento).
+    hijos.push({ type: "ElevatedButton", key: "iaRetry", labelText: "Reintentar", labelTextEn: "Retry",
+      icon: "refresh", padding: 16, onPressed: { event: "iaRecargar" } });
   } else {
     if (state.iaDe === "despensa") hijos.push({ type: "Text", text: "Servidas de la última respuesta guardada.", textEn: "Served from the last saved answer.", style: "caption", color: "muted", padding: 16 });
     lista.forEach(function (r, i) {
@@ -9844,6 +9887,10 @@ function busqGuardar(q) {
 function searchTree(state) {
   const q = typeof state.resultsQ === "string" ? state.resultsQ : "";
   const results = Array.isArray(state.results) ? state.results : null;
+  // v0.8.10 — LA PÁGINA DE LA BÚSQUEDA: «‹ Anterior / Siguiente ›»
+  // hasta donde llegue la búsqueda de la fuente.
+  const pag = Math.max(1, parseInt(state.resultsPage, 10) || 1);
+  const mas = !!state.resultsMas;
   // v0.4.99 — ShadeManga: desplegable de sección en su buscador
   // (Todo el sitio / Solo +18, el catálogo adultos con su q= propio).
   // v0.4.100 — generalizado: MangaDex y ManhwaWeb sí tienen búsqueda
@@ -9888,6 +9935,23 @@ function searchTree(state) {
           if (results.length) {
             buscaHijos.push(seccionHeader("Resultados", "Results", results.length));
             buscaHijos.push(gridOf(decoraNueva(results), VACIO_BUSQUEDA));
+            // v0.8.10 — LA PAGINACIÓN DEL BUSCADOR: «‹ Anterior /
+            // Siguiente ›» con la página a la vista. «Anterior» solo
+            // desde la 2; «Siguiente» solo si la fuente trajo página
+            // llena (la guard del evento corta el viaje si la lista ya
+            // se acabó). Fuentes de una sola página no la dibujan.
+            if (pag > 1 || mas) buscaHijos.push({ type: "Row", key: "filaPagBusca",
+              gap: 8, padding: 16, mainAxisAlignment: "center",
+              crossAxisAlignment: "center", children: [
+                pag > 1 ? { type: "ElevatedButton", key: "buscaPrev", icon: "arrow_back",
+                  labelText: "Anterior", labelTextEn: "Previous",
+                  onPressed: { event: "searchPag", arg: String(pag - 1) } } : null,
+                { type: "Text", text: "Página " + pag, textEn: "Page " + pag,
+                  style: "caption", color: "muted" },
+                mas ? { type: "ElevatedButton", key: "buscaNext", icon: "arrow_forward",
+                  labelText: "Siguiente", labelTextEn: "Next",
+                  onPressed: { event: "searchPag", arg: String(pag + 1) } } : null,
+              ].filter(Boolean) });
           } else buscaHijos.push(VACIO_BUSQUEDA);
         } else {
           buscaHijos.push({ type: "Text", text: "Escribe un título y pulsa Buscar.",
@@ -10746,10 +10810,16 @@ export async function screen(ev) {
   return casa;
 }
 
-async function buscarQ(q, sec) {
+// v0.8.10 — buscarQ GANA PÁGINAS: `pagina` 1-based (retrocompatible).
+// Cada fuente dice si hay más (`resultsMas`): las que pagan por página
+// de verdad ofrecen «Siguiente ›»; Mangas.in, MangaOni y ShadeManga no
+// exponen páginas de búsqueda y quedan honestas en una sola.
+async function buscarQ(q, sec, pagina) {
+  const pag = Math.max(1, parseInt(pagina, 10) || 1);
       // v0.4.105 — en modo 18+ la búsqueda le pregunta a la fuente 18+
       // activa (Hitomi con sus nozomi/B-tree, TMO/NHentai/ExHentai con
       // su buscador web). El desplegable de sección no existe aquí.
+      // v0.8.10 — las 18+ quedan de una página por ahora.
       if (modo18On()) {
         const f18 = fuente18Activa();
         let res18 = [];
@@ -10762,7 +10832,7 @@ async function buscarQ(q, sec) {
           log("busca 18+ " + f18.id + ": " + ((e18 && e18.message) || e18));
           return { toast: (e18 && e18.userMessage) || "La búsqueda en " + f18.nombre + " falló. Inténtalo de nuevo." };
         }
-        return { state: { results: res18, resultsQ: q, resultsSec: "" },
+        return { state: { results: res18, resultsQ: q, resultsSec: "", resultsPage: 1, resultsMas: false },
           toast: res18.length ? res18.length + " resultados" : "Sin resultados" };
       }
       // v0.4.99 — ShadeManga: el desplegable de la pantalla de busca
@@ -10775,11 +10845,15 @@ async function buscarQ(q, sec) {
       // adulto por ítem, así que su «+18» mezcla todo el sitio.
       const f = fuenteActiva();
       let results = [];
+      let mas = false;
       if (f.id === "mangadex") {
-        results = sec === "adultos" ? await mdBuscarAdultos(q) : await mdSearch(q);
+        results = sec === "adultos" ? await mdBuscarAdultos(q, pag) : await mdSearch(q, pag);
+        mas = results.length >= 30;
       } else if (f.id === "inmanga") {
-        results = await imBuscar(q);
+        results = await imBuscar(q, pag);
+        mas = results.length >= 30;
       } else if (f.id === "mangaoni") {
+        // v0.8.10 — sin páginas de búsqueda conocidas: una sola, honesta.
         results = await moBuscar(q);
       } else if (f.id === "mangasin") {
         results = await msBuscar(q);
@@ -10788,9 +10862,11 @@ async function buscarQ(q, sec) {
       } else if (f.id === "mangaball") {
         // BUG de la 0.4.92 arreglado de paso: MangaBall tampoco tenía
         // rama aquí (caía al scraping de /manga/?q= tras su muro).
-        results = await mbBuscar(q, sec === "adultos");
+        results = await mbBuscar(q, sec === "adultos", pag);
+        mas = results.length >= 30;
       } else if (f.id === "manhwaweb") {
-        results = sec === "adultos" ? await mwBuscarAdultos(q) : await mwBuscar(q);
+        results = sec === "adultos" ? await mwBuscarAdultos(q, pag) : await mwBuscar(q, pag);
+        mas = results.length >= 30;
         // v0.4.29 — sus portadas al almacén; el dibujado las toma de
         // ahí (el estado viaja con URLs cortas: 64 KB de tope).
         try { await mwPrecarga(results, 8); } catch (e) { log("MW portadas búsqueda: " + ((e && e.message) || e)); }
@@ -10799,15 +10875,19 @@ async function buscarQ(q, sec) {
       } else {
         // v0.4.25 — LeerCapitulo: "/?s=" ya no busca (devuelve la portada);
         // el buscador del sitio es ahora la página del catálogo con ?q=.
+        // v0.8.10 — ambas casas pagan la búsqueda por páginas (?page=):
+        // «hasta donde llegue», como pidió la persona.
         const ruta = f.id === "lectorxd"
-          ? "/catalogo?filters=true&orderBy=recent&search=" + encodeURIComponent(q)
-          : "/manga/?q=" + encodeURIComponent(q);
+          ? "/catalogo?filters=true&orderBy=recent&search=" + encodeURIComponent(q) + "&page=" + pag
+          : "/manga/?q=" + encodeURIComponent(q) + "&page=" + pag;
         const html = await getHtmlDe(f, ruta);
         results = cardsDe(f, html, 30);
+        mas = results.length >= 30;
       }
-      return { state: { results: results, resultsQ: q, resultsSec: sec },
-
-        toast: results.length ? results.length + " resultados" : "Sin resultados" };
+      return { state: { results: results, resultsQ: q, resultsSec: sec, resultsPage: pag, resultsMas: mas },
+        toast: results.length
+          ? results.length + " resultados" + (pag > 1 ? " · página " + pag : "")
+          : "Sin resultados" + (pag > 1 ? " en la página " + pag : "") };
 }
 export async function screenEvent(ev) {
   const name = ev.name;
@@ -10850,7 +10930,7 @@ export async function screenEvent(ev) {
           // para siempre. La respuesta tardía se descarta.
           const ria0 = await Promise.race([
             iaCargar(state, false),
-            kino.sleep(20000).then(function () { return null; })
+            mtEspera(20000)
           ]);
           if (!ria0) {
             log("ia: abierto sin respuesta en 20s");
@@ -11789,9 +11869,30 @@ export async function screenEvent(ev) {
       busqGuardar(q);
       return r;
     }
+    // v0.8.10 — LA PÁGINA DE LA BÚSQUEDA: «‹ Anterior / Siguiente ›».
+    // La GUARDA: si la página siguiente vino vacía (la lista se acabó
+    // justo en el límite), no se pisa lo que ya se veía: se apaga
+    // «Siguiente» y el toast lo dice con honestidad.
+    if (name === "searchPag") {
+      const q = String(state.resultsQ || "").trim();
+      const sec = String(state.resultsSec === "adultos" ? "adultos" : "");
+      if (!q) return { toast: "Busca un título primero." };
+      const nuevaPag = Math.max(1, parseInt(String(ev.arg || ""), 10) || 1);
+      try {
+        const r = await buscarQ(q, sec, nuevaPag);
+        const res = (r && r.state && Array.isArray(r.state.results)) ? r.state.results : [];
+        if (!res.length) {
+          return { state: { resultsMas: false },
+            toast: "No hay más resultados para «" + q.slice(0, 40) + "»." };
+        }
+        return r;
+      } catch (e) {
+        return { toast: (e && e.userMessage) || "No se pudo cargar esa página. Inténtalo de nuevo." };
+      }
+    }
     if (name === "busqLimpiar") {
       setJson("busqHist", { lista: [] });
-      return { state: { results: null, resultsQ: null, resultsSec: null, searchTk: Date.now() },
+      return { state: { results: null, resultsQ: null, resultsSec: null, resultsPage: null, resultsMas: false, searchTk: Date.now() },
         toast: "Historial de búsquedas borrado." };
     }
     if (name === "dimsTick") {
@@ -11833,7 +11934,10 @@ export async function screenEvent(ev) {
     // pantalla Descubrir; «Buscar de nuevo» las recalcula hoy mismo.
     if (name === "descubreAbrir") {
       try {
-        const r = await paraTiComputar(false);
+        const r = await Promise.race([
+          paraTiComputar(false),
+          mtEspera(40000).then(function () { throw kino.error("timeout", "AniList no respondió a tiempo."); })
+        ]);
         return { state: { paraTk: Date.now() }, route: { push: "descubre" },
           toast: r.motivo === "sin-vinculos"
             ? "Mientras vinculas series en AniList: esto es lo de moda. Las sugerencias tuyas llegan solas."
@@ -11841,7 +11945,24 @@ export async function screenEvent(ev) {
               ? "Para ti: " + r.items.length + " sugerencias. Toca una para buscarla en tu fuente."
               : "No pude armar sugerencias ahora: prueba «Buscar de nuevo».") };
       } catch (e) {
-        return { toast: (e && e.userMessage) || "No se pudieron armar las sugerencias. Inténtalo de nuevo." };
+        // v0.8.10 — LA PANTALLA SIEMPRE ABRE: si el armado falló (red,
+        // AniList caído, lo que sea) se enseña la última tanda buena
+        // del pozo propio, girada para que no repita. Antes esto
+        // dejaba a la persona fuera con solo un toast.
+        log("para ti armado falló: " + ((e && (e.code || e.userMessage || e.message)) || e));
+        const cacheP = getJson("paraTi", null);
+        let itemsP = [];
+        if (cacheP && Array.isArray(cacheP.items) && cacheP.items.length) {
+          itemsP = paraTiRotar(cacheP) || cacheP.items.slice(0, 12);
+          setJson("paraTi", cacheP);
+        }
+        if (itemsP.length) {
+          return { state: { paraTk: Date.now() }, route: { push: "descubre" },
+            toast: "AniList no respondió: te enseño las sugerencias de la última vez." };
+        }
+        return { route: { push: "descubre" },
+          toast: (e && e.userMessage) ||
+            "No pude armar sugerencias ahora: toca «Buscar de nuevo» dentro." };
       }
     }
     if (name === "descubreRefrescar") {
@@ -12076,11 +12197,25 @@ export async function screenEvent(ev) {
     }
     if (name === "retry") return { state: { _r: Date.now() } };
     if (name === "iaAbrir") {
-      // v0.5.8 — patrón exacto de colsOpen: solo route, sin state ni toast.
-      // Toda la carga la hace la rama open de la ruta "ia"; el log queda
-      // como testigo en el registro para diagnosticar el toque.
-      log("ia: toque recibido");
-      return { route: { push: "ia" } };
+      // v0.8.10 — el toque CARGA y ABRE: antes solo devolvía route y la
+      // pantalla dependía de la rama open de la ruta, que en el teléfono
+      // de la persona no corría y la dejaba en «Pidiendo…» para siempre.
+      // Ahora la respuesta y el route van JUNTOS (la rama open queda de
+      // respaldo por si algo entra directo a la ruta).
+      log("ia: toque recibido, cargando aquí");
+      let ria1 = null;
+      try {
+        ria1 = await Promise.race([iaCargar(state, false), mtEspera(20000)]);
+      } catch (eIa1) {
+        log("ia: fallo toque " + ((eIa1 && (eIa1.code || eIa1.message)) || eIa1));
+        ria1 = { state: { iaLista: null, iaDe: "", iaError: iaErrorTxt(eIa1) } };
+      }
+      if (!ria1) {
+        log("ia: toque sin respuesta en 20s");
+        ria1 = { state: { iaLista: null, iaDe: "",
+          iaError: "SusejingIA tardó demasiado en responder. Pega una llave (Mistral, Groq u OpenRouter) en Ajustes ▸ SusejingIA, o reintenta en un rato." } };
+      }
+      return Object.assign({ route: { push: "ia" } }, ria1);
     }
 
     if (name === "iaRecargar") {
@@ -12088,7 +12223,7 @@ export async function screenEvent(ev) {
       try {
         ria1 = await Promise.race([
           iaCargar(state, true),
-          kino.sleep(12000).then(function () { return null; })
+          mtEspera(20000)
         ]);
       } catch (eIa1) { ria1 = null; }
       if (!ria1) ria1 = { state: { iaLista: state.iaLista || null, iaError: "SusejingIA tardó demasiado en responder. Inténtalo otra vez en un momento." } };
@@ -13125,11 +13260,18 @@ async function paraTiBase() {
       const esp = idsEspeciales(it.title, tituloLimpioMD(it.title));
       if (esp && esp.al) al = esp.al;
     }
-    if (!al && rescates < 6) {
+    // v0.8.10 — el rescate por título YA NO PUEDE TENER LA PANTALLA
+    // rehén: máximo 3 (antes 6), cada uno con tope de 8 s (una fuente
+    // lenta no detiene el armado; el Registro cuenta cuál se pasó).
+    if (!al && rescates < 3) {
       rescates++;
       try {
-        const ids = await idsPorTitulo(tituloLimpioMD(it.title) || it.title);
+        const ids = await Promise.race([
+          idsPorTitulo(tituloLimpioMD(it.title) || it.title),
+          mtEspera(8000)
+        ]);
         if (ids && ids.al) al = ids.al;
+        else log("para ti rescate " + rescates + " sin ids a tiempo («" + it.title.slice(0, 30) + "»)");
       } catch (e) { log("para ti ids: " + ((e && e.message) || e)); }
     }
     if (al) res.push({ al: al, title: it.title, peso: it.peso });
@@ -13264,7 +13406,11 @@ async function paraTiComputar(forzar) {
     // v0.4.68 — sin vínculos también rota: se piden 20 de moda y las
     // de la tanda anterior quedan al final, así «Buscar de nuevo»
     // estrena en cada toque (antes repetía la misma lista del día).
-    const tendencias = await paraTiTendencias(20);
+    // v0.8.10 — si las tendencias no responden aquí, se enseña lo
+    // último que haya en cache en vez de reventar la pantalla.
+    let tendencias = [];
+    try { tendencias = await paraTiTendencias(20); }
+    catch (eTen) { log("para ti tendencias (sin vínculos): " + ((eTen && (eTen.code || eTen.message)) || eTen)); }
     const vistosT = {};
     if (cache && Array.isArray(cache.items))
       for (let i = 0; i < cache.items.length; i++) vistosT[cache.items[i].id] = 1;
@@ -13292,7 +13438,14 @@ async function paraTiComputar(forzar) {
     "tags { name rank isGeneralSpoiler } " +
     "recommendations(sort: RATING_DESC, perPage: 10) { nodes { rating " +
     "mediaRecommendation { " + PARA_CAMPOS + " genres } } } }").join(" ");
-  const j1 = await paraTiJson("query { " + alias + " }", null);
+  // v0.8.10 — la consulta del perfil YA NO ARRUINA EL ARMADO: si AniList
+  // no responde aquí, las recomendaciones quedan vacías pero TODO
+  // sigue (gustos, tendencias, lo que haya). El Registro dice qué
+  // pasó, para no volver a adivinar.
+  let j1 = null;
+  try { j1 = await Promise.race([
+    paraTiJson("query { " + alias + " }", null), mtEspera(8000) ]); }
+  catch (eJ1) { log("para ti perfil AniList: " + ((eJ1 && (eJ1.code || eJ1.message)) || eJ1)); }
   const d1 = (j1 && j1.data) || {};
   const genC = {}, tagC = {}, recs = {};
   const baseIds = {};
@@ -13423,7 +13576,11 @@ async function paraTiComputar(forzar) {
   mete(listaRec, 40);
   mete(listaGus, 56);
   if (items.length < 12) {
-    const ten = await paraTiTendencias(20);
+    // v0.8.10 — el relleno de tendencias tampoco puede tirar la
+    // pantalla: si falla, se arma con lo que ya se tuvo.
+    let ten = [];
+    try { ten = await paraTiTendencias(20); }
+    catch (eTen2) { log("para ti tendencias (relleno): " + ((eTen2 && (eTen2.code || eTen2.message)) || eTen2)); }
     for (let i = 0; i < ten.length && items.length < 12; i++) {
       const m = ten[i];
       if (!seen[m.id]) { seen[m.id] = 1; items.push({ item: m, ya: !!vistos[m.id] }); }
