@@ -14,6 +14,29 @@
 // You should have received a copy of the GNU General Public License
 // along with this program.  If not, see <https://www.gnu.org/licenses/>.
 
+// MangaTrack v0.9.0 «LA GALERÍA» — el traje elegante pedido por la
+// persona con las capturas en la mano: sus piezas del Inicio de Kino
+// 1.2.0 funcionaban pero se veían planas (columnitas de póster y
+// título) al lado de las piezas PROPIAS de Kino, que montan sus
+// portadas sobre fondos de color suave. LA VÍA HONESTA: los degradados
+// hex del dibujo 44 piden apiVersion 44 de base (el kit lo sentenció:
+// la capability no entra por enhancement), y la casa mantiene la base
+// 35 para que los Kinos viejos de la gente sigan actualizando — así
+// que el marco de galería viaja en un ROL de color (primaryContainer,
+// el contenedor teñido del tema: claro en los temas claros, tonal en
+// los oscuros), que apiVersion 14 ya dibuja. (1) Las tarjetas de las
+// piezas: Card flush de esquinas grandes con fondo primaryContainer,
+// la portada 2:3 adentro con su margen de 6 para que el color asome,
+// el título sobre el marco y la insignia «Cap. N» en la esquina de la
+// Card (el puesto del NUEVO); «Populares» estrena su número ENORME
+// pintado SOBRE la portada en el color primario del tema (la firma del
+// Top 10 del Inicio del plugin, ahora también en el teléfono). (2) La
+// portada «Tu manga de hoy» se vuelve de CINE: la portada a 16:9 y,
+// debajo, su banda de ficha teñida con la etiqueta («Sigue leyendo»),
+// el título h3 y el subtítulo, como las tarjetas elegantes de Kino.
+// (3) Los RIELES de la pantalla propia visten el mismo mat de galería
+// (las cuadrículas quedan limpias, como pide la dieta); el hero y todo
+// lo demás queda intacto, al estilo que la persona ya eligió.
 // MangaTrack v0.7.0 «EL ESTILO DE VIDEO» — la corrección del rumbo: la
 // persona trajo LAS capturas de verdad (sus plugins de video Fylmo,
 // TeleLatino y MegaVideo) y el estilo que le gusta NO era el Home de
@@ -1336,7 +1359,7 @@
 // capítulos paginados y lector por cdn.zonatmo.to — su lado SFW
 // (erotic=0, como MangaOni con adulto=false; el +18 de la casa sigue
 // en TMOHentai).
-const VERSION = "0.8.22";
+const VERSION = "0.9.0";
 // 0.8.22 «EL VECINO DEL INICIO»: Kino 1.2.0 arregló el Inicio del
 // teléfono por pestañas y dejó que los plugins aportaran piezas.
 // MangaTrack estrena sus SECCIONES DEL INICIO (enhancements["44"],
@@ -6392,10 +6415,18 @@ var HS_RE_18 = /^\/(th|zt|nn|hn|ex)(\/|$)/;
 
 function hsEs18(url) { return HS_RE_18.test(String(url || "")); }
 
-// Las tarjetas de las secciones: columna de póster 2:3 + título (y
-// su etiqueta «Cap. N» si la trae). El toque es un go a la ficha del
-// plugin (route detail): Kino la abre sin despertarnos.
-function hsTarjeta(it, numero) {
+// v0.9.0 — la tarjeta de GALERÍA: Card flush de esquinas grandes con
+// su MAT teñido (background primaryContainer, el rol de contenedor del
+// tema que apiVersion 14 ya dibuja: claro en temas claros, tonal en
+// los oscuros — los hex del dibujo 44 quedan fuera porque la base
+// sigue en 35), la portada 2:3 adentro (margen de 6 para que el color
+// asome por los bordes), el título sobre el mat, la insignia «Cap. N»
+// en la esquina de la Card (el puesto del NUEVO de la casa) y, cuando
+// va numerada (Populares), el número ENORME pintado SOBRE la portada
+// en el color primario, como el Top 10 del Inicio del plugin. El toque
+// sigue siendo un go a la ficha (route detail): Kino la abre sin
+// despertarnos.
+function hsTarjeta(it, idx, numero) {
   const url = String((it && it.url) || "");
   const titulo = String((it && it.title) || "").trim();
   if (!url || !titulo || hsEs18(url)) return null;
@@ -6404,17 +6435,26 @@ function hsTarjeta(it, numero) {
     fallback: { type: "Icon", name: "list", color: "muted" } };
   const hdrs = imgHeadersDeUrl(url);
   if (hdrs) img.headers = hdrs;
-  const nombre = (numero ? numero + ". " : "") + titulo.slice(0, 60);
-  const col = { type: "Column", width: 104, gap: 4,
+  // El número de Populares: pintado sobre la portada, abajo a la
+  // izquierda (positioned, Task 17), como el Top 10 del Inicio.
+  const tapa = numero
+    ? { type: "Stack", children: [img,
+        { type: "Text", text: String(numero), textEn: String(numero),
+          style: "hero", bold: true, color: "primary",
+          positioned: { left: 6, bottom: 6 } }] }
+    : img;
+  const card = { type: "Card", flush: true, borderRadius: "large",
     onTap: { go: { screen: { route: "detail", args: { url: url } } } },
+    background: "primaryContainer",
     children: [
-      img,
-      { type: "Text", text: nombre, textEn: nombre, style: "caption", maxLines: 2 },
+      { type: "Column", width: 124, padding: { x: 6, top: 6 }, children: [tapa] },
+      { type: "Text", text: titulo.slice(0, 60), textEn: titulo.slice(0, 60),
+        style: "caption", maxLines: 2, padding: { x: 10, top: 6, bottom: 8 } },
     ] };
-  const label = String((it && it.label) || "").slice(0, 24);
-  if (label) col.children.push({ type: "Text", text: label, textEn: label,
-    style: "caption", maxLines: 1, color: "muted" });
-  return col;
+  // «Cap. N» en la esquina de la Card, el mismo puesto del NUEVO.
+  const label = String((it && it.label) || "").slice(0, 12);
+  if (label) card.badge = { text: label, textEn: label };
+  return card;
 }
 
 // El riel horizontal: el margen de 16 va DENTRO de lo que se
@@ -6426,7 +6466,7 @@ function hsRielDe(items, numerar) {
   for (let i = 0; i < items.length && cards.length < 10; i++) {
     const u = String((items[i] && items[i].url) || "");
     if (!u || vistos[u]) continue;
-    const c = hsTarjeta(items[i], numerar ? cards.length + 1 : 0);
+    const c = hsTarjeta(items[i], cards.length, numerar ? cards.length + 1 : 0);
     if (!c) continue;
     vistos[u] = 1;
     cards.push(c);
@@ -6520,8 +6560,14 @@ function hsPortada() {
     }
   }
   if (!it) return null;
-  const img = { type: "Image", url: String(it.poster || ""), aspect: "2:3",
-    fit: "cover", focus: "top", radius: "large",
+  // v0.9.0 «LA GALERÍA» — LA PORTADA DE CINE: la portada de la serie a
+  // 16:9 arriba y, debajo, su BANDA de ficha sobre el mat teñido
+  // (primaryContainer): la etiqueta en el color primario, el título h3
+  // y el subtítulo muted — como las tarjetas elegantes del resto del
+  // Inicio de Kino. El toque de toda la tarjeta sigue abriendo la
+  // ficha (go detail, sin despertar al plugin).
+  const img = { type: "Image", url: String(it.poster || ""), aspect: "16:9",
+    fit: "cover", focus: "top",
     alt: String(it.title), altEn: String(it.title),
     fallback: { type: "Icon", name: "list", color: "muted" } };
   const hdrs = imgHeadersDeUrl(it.url);
@@ -6535,20 +6581,16 @@ function hsPortada() {
   const subEn = modo === "sigue"
     ? (it.label ? it.label + " · " : "") + "Tap to pick up where you left off"
     : "Tap to open the series";
-  const root = { type: "Card", flush: true,
-    background: { type: "gradient", colors: ["#FDF3E3", "#F3DDBE"], angle: 160 },
+  const root = { type: "Card", flush: true, borderRadius: "large",
+    background: "primaryContainer",
     onTap: { go: { screen: { route: "detail", args: { url: String(it.url) } } } },
-    children: [{ type: "Row", padding: { x: 16, y: 16 }, gap: 14, crossAxisAlignment: "center",
+    children: [img, { type: "Column", gap: 4, padding: { x: 14, top: 10, bottom: 12 },
       children: [
-        img,
-        { type: "Column", flex: 1, gap: 6, children: [
-          { type: "Text", text: etiqueta.text, textEn: etiqueta.textEn,
-            style: "caption", bold: true, color: "primary" },
-          { type: "Text", text: String(it.title).slice(0, 80), textEn: String(it.title).slice(0, 80),
-            style: "h3", bold: true, maxLines: 2 },
-          { type: "Text", text: sub, textEn: subEn, style: "caption", color: "muted", maxLines: 2 },
-        ] },
-        { type: "Icon", name: "arrow_forward", color: "muted" },
+        { type: "Text", text: etiqueta.text, textEn: etiqueta.textEn,
+          style: "caption", bold: true, color: "primary" },
+        { type: "Text", text: String(it.title).slice(0, 80), textEn: String(it.title).slice(0, 80),
+          style: "h3", bold: true, maxLines: 2 },
+        { type: "Text", text: sub, textEn: subEn, style: "caption", color: "muted", maxLines: 1 },
       ] }] };
   return { ttlMinutes: 240, root: root };
 }
@@ -9397,7 +9439,7 @@ function chipsGenero(f) {
 // contrato (Task 15, sobre una Card con onTap), dibujada por Kino en
 // la esquina superior derecha de la tarjeta — el mismo puesto del
 // «EN VIVO» de Fylmo. El toque sigue mandando openSeries de siempre.
-function posterCard(it, prefix, rail) {
+function posterCard(it, prefix, rail, idx) {
   const img = {
     type: "Image", url: it.poster || "", aspect: "2:3",
     fit: "cover", focus: "top",
@@ -9419,6 +9461,15 @@ function posterCard(it, prefix, rail) {
         style: "caption", maxLines: 1, color: "muted", padding: { x: 8, bottom: 8 } }] : []),
   };
   if (it.nuevo) card.badge = { text: "NUEVO", textEn: "NEW" }; // esquina de la Card (Task 15)
+  // v0.9.0 «LA GALERÍA» — en los RIELES la tarjeta viste su MAT de
+  // galería (el look de las piezas del Inicio de Kino 1.2.0): fondo
+  // primaryContainer en la Card y la portada corrida 6 hacia adentro
+  // para que el tono asome por los bordes. Las cuadrículas quedan
+  // limpias (la dieta de siempre); el rol lo dibuja cualquier Kino.
+  if (rail) {
+    card.background = "primaryContainer";
+    img.margin = { x: 6, top: 6 };
+  }
   return card;
 }
 
@@ -9467,33 +9518,32 @@ function posterHttpDe(it) {
 function heroFullDe(it, subtitulo, subtituloEn, b2Texto, b2TextoEn, b2Evento, b2Arg) {
   const img = posterHttpDe(it);
   if (!img) return null;
-  const hNodo = {
-    type: "Card", key: "heroFull", flush: true, borderRadius: "none",
-    onTap: { event: "openSeries", arg: it.url },
-    children: [
-      { type: "Stack", children: [
-        { type: "Image", url: img, aspect: "16:9", fit: "cover", focus: "top",
-          alt: String(it.title).slice(0, 60), altEn: String(it.title).slice(0, 60),
-          fallback: { type: "Icon", name: "list", color: "muted" } },
-        { type: "Text", text: String(it.title).slice(0, 60), textEn: String(it.title).slice(0, 60),
-          style: "h2", bold: true, color: "onPrimary",
-          positioned: { left: 16, top: 16, right: 16 } },
-        { type: "Text", text: subtitulo, textEn: subtituloEn,
-          style: "caption", color: "onPrimary", maxLines: 2,
-          positioned: { left: 16, top: 84, right: 16 } },
-        { type: "Row", gap: 8, positioned: { left: 16, bottom: 16 }, children: [
-          { type: "ElevatedButton", labelText: "Leer ahora", labelTextEn: "Read now",
-            onPressed: { event: "openSeries", arg: it.url } },
-          { type: "TextButton", labelText: b2Texto, labelTextEn: b2TextoEn,
-            onPressed: { event: b2Evento } },
-        ] },
-      ] },
-    ],
-  };
-  if (b2Arg) hNodo.children[0].children[3].children[1].onPressed.arg = b2Arg;
+  const titulo = String(it.title).slice(0, 60);
+  const imgNodo = { type: "Image", url: img, aspect: "16:9", fit: "cover", focus: "top",
+    alt: titulo, altEn: titulo,
+    fallback: { type: "Icon", name: "list", color: "muted" } };
   const hdrs = imgHeadersDeUrl(it.url);
-  if (hdrs) hNodo.children[0].children[0].headers = hdrs;
-  return hNodo;
+  if (hdrs) imgNodo.headers = hdrs;
+  const botones = { type: "Row", gap: 8, children: [
+    { type: "ElevatedButton", labelText: "Leer ahora", labelTextEn: "Read now",
+      onPressed: { event: "openSeries", arg: it.url } },
+    { type: "TextButton", labelText: b2Texto, labelTextEn: b2TextoEn,
+      onPressed: { event: b2Evento } },
+  ] };
+  if (b2Arg) botones.children[1].onPressed.arg = b2Arg;
+  const pila = { type: "Stack", children: [
+    imgNodo,
+    { type: "Text", text: titulo, textEn: titulo,
+      style: "h2", bold: true, color: "onPrimary",
+      positioned: { left: 16, top: 16, right: 16 } },
+    { type: "Text", text: subtitulo, textEn: subtituloEn,
+      style: "caption", color: "onPrimary", maxLines: 2,
+      positioned: { left: 16, top: 84, right: 16 } },
+    Object.assign({}, botones, { positioned: { left: 16, bottom: 16 } }),
+  ] };
+  return { type: "Card", key: "heroFull", flush: true, borderRadius: "none",
+    onTap: { event: "openSeries", arg: it.url },
+    children: [pila] };
 }
 
 // v0.8.0 — la fila de puertas junto a los chips: el «Adultos +18» de
@@ -9631,7 +9681,7 @@ function railOf(titulo, tituloEn, items, key, prefix, size) {
         // (posterCard: portada 2:3, esquinas grandes, título y
         // subtítulo gris); mismo evento openSeries, mismas llaves,
         // misma dieta de 12.
-        children: items.slice(0, 12).map((it) => posterCard(it, prefix, true))
+        children: items.slice(0, 12).map((it, i) => posterCard(it, prefix, true, i))
           // v0.4.29 — con 3 series o más ya sale la tarjetita que abre
           // la sección entera (antes pedía 10 y las secciones chicas
           // de LeerCapitulo/LectorXd se quedaban sin su «Ver más»).
@@ -10384,7 +10434,7 @@ async function homeTree() {
     seccionHeader("Seguir leyendo", "Keep reading", hTodos.length, hTodos.length >= 3 ? "railHist" : null),
     { type: "SingleChildScrollView", key: "railHist", direction: "horizontal", padding: 16,
       children: [{ type: "Row", gap: 8,
-        children: hItems.map((it) => posterCard(it, "h-", true))
+        children: hItems.map((it, i) => posterCard(it, "h-", true, i))
           // v0.4.27 — el riel enseña 12 (15 antes de la dieta 0.4.89);
           // «Ver más» abre el historial
           // entero (hasta 100 series) en cuadrícula.
@@ -10407,7 +10457,7 @@ async function homeTree() {
     seccionHeader("Lo que sigo", "Following", sigoTodos.length, sigoTodos.length >= 3 ? "railSigo" : null),
     { type: "SingleChildScrollView", key: "railSigo", direction: "horizontal", padding: 16,
       children: [{ type: "Row", gap: 8,
-        children: sigoItems.map((it) => posterCard(it, "s-", true))
+        children: sigoItems.map((it, i) => posterCard(it, "s-", true, i))
           }] },
   ] : [];
   const gridSeries = mixtas.length ? [
