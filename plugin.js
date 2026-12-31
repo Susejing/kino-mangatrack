@@ -1336,7 +1336,28 @@
 // capítulos paginados y lector por cdn.zonatmo.to — su lado SFW
 // (erotic=0, como MangaOni con adulto=false; el +18 de la casa sigue
 // en TMOHentai).
-const VERSION = "0.8.18";
+const VERSION = "0.8.19";
+// 0.8.19 «EL CAPÍTULO FANTASMA»: la persona topó con «¡Mi Hija es un
+// Dragón!» en ZonaTMO: la ficha y la lista de capítulos cargan pero
+// el lector pintaba TODAS las páginas en negro. Sonda a fondo con la
+// API viva: la casa ANUNCIA las páginas (35 en el cap 2, 41 en el
+// cap 1…), pero su CDN (cdn.zonatmo.to) devuelve esas imágenes
+// VACÍAS — cuerpo sin contenido, ni siquiera un 404 — para TODA la
+// subida original del manga (caps 0.00 al 100, del 30-nov-2022);
+// solo el cap 0.5 (re-subido el 9-may-2026) sirve imagen. Otras
+// series sirven perfecto incluso con capítulos del 2015 (Skill of
+// Lure) y 2016 (Star Martial God Technique): el CDN no borra por
+// antigüedad — es ESTE manga el que quedó roto en el servidor de la
+// casa, y le pasaría igual a cualquier lector (la extensión oficial
+// de keiyoushi arma exactamente la misma URL, leída de su código).
+// La cura de esta versión no puede inventar las páginas que la casa
+// perdió: convierte el fallo mudo en un AVISO HONESTO. ztSondaRoto()
+// pide el primer byte de la primera página (Range: bytes=0-0) con la
+// presentación de la casa; si el CDN contesta 200 con el cuerpo VACÍO,
+// el lector dice qué pasó y qué hacer, en vez de dejar a la persona
+// mirando páginas negras sin saber si es su internet, el plugin o el
+// manga. Si la sonda rebotara (red, timeout), no se concluye nada y
+// el capítulo se sirve como siempre: el aviso solo sale con prueba.
 // 0.8.18 «LOS OTROS NOMBRES DE ZONATMO»: la observación de la persona
 // clavó la causa raíz de por qué la misma serie marca en AniTrack
 // desde MangaDex o Mangas Oni pero no desde ZonaTMO: esas fuentes
@@ -3609,6 +3630,38 @@ async function ztImages(url) {
   }
   log("ZT lector: " + out.length + " páginas");
   return out;
+}
+
+// v0.8.19 — LA SONDA DEL CAPÍTULO FANTASMA: pide el primer byte de la
+// primera página con la presentación de la casa. El CDN de ZonaTMO,
+// cuando una subida quedó rota en su servidor, contesta 200 con el
+// cuerpo VACÍO (ni 404: por eso el lector pintaba negro sin decir
+// nada). Con la sonda en la mano el lector puede avisar con la
+// verdad. Solo concluye ROTO si el CDN CONTESTÓ y el cuerpo no trajo
+// ni un byte; cualquier rebote (red, timeout) devuelve false y el
+// capítulo se sirve tal cual: jamás un falso aviso.
+async function ztSondaRoto(primerUrl) {
+  try {
+    const sonda = await kino.fetch(String(primerUrl || ""), {
+      headers: { Referer: ZT_BASE + "/", "User-Agent": UA_MOVIL,
+        Range: "bytes=0-0", Accept: "image/webp,image/*,*/*" },
+      timeoutMs: 9000,
+    });
+    if (!sonda || !sonda.ok) {
+      log("ZT sonda: HTTP " + ((sonda && sonda.status) || "sin") + " (no se concluye nada)");
+      return false;
+    }
+    const cuerpo = await sonda.text();
+    if (cuerpo && cuerpo.length) {
+      log("ZT sonda: la primera página trae " + cuerpo.length + " letras: el capítulo está sano");
+      return false;
+    }
+    log("ZT sonda: el CDN contestó 200 pero con el cuerpo VACÍO: capítulo fantasma");
+    return true;
+  } catch (e) {
+    log("ZT sonda rebotó (" + ((e && e.message) || e) + "): no se concluye nada");
+    return false;
+  }
 }
 
 // ------------------------------------------------------ NHentai (nn)
@@ -15669,6 +15722,15 @@ async function abrirCapitulo(d, idx, conRuta, retomar) {
     images = await smImages(ch.url);
   } else if (fSer.id === "zonatmo") {
     images = await ztImages(ch.url);
+    // v0.8.19 — la sonda del capítulo fantasma: si el CDN de la casa
+    // anuncia páginas pero las sirve vacías (subida rota en su
+    // servidor), el aviso honesto en vez del lector pintando negro.
+    if (images && images.length && typeof images[0] === "string") {
+      if (await ztSondaRoto(images[0])) {
+        log("ZT capítulo fantasma en " + ch.url + " (" + images.length + " páginas anunciadas, CDN vacío)");
+        return { toast: "ZonaTMO anuncia " + images.length + " páginas pero su servidor las entrega vacías: este capítulo está roto en la casa (no es tu conexión ni el plugin). Prueba otro capítulo o lee la serie en otra fuente." };
+      }
+    }
   } else {
     const html = await getHtmlDe(fSer, ch.url);
     images = readerImagesDe(fSer, html);
