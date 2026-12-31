@@ -14,6 +14,25 @@
 // You should have received a copy of the GNU General Public License
 // along with this program.  If not, see <https://www.gnu.org/licenses/>.
 
+// MangaTrack v0.9.4 «LA REDACCIÓN» — la persona estrenó la 0.9.3 y
+// pidió las tarjetas de estilo TV de Kino que le enseñaron las
+// muestras: sinopsis, horarios y géneros. TRES ESTRENOS. (1) LA
+// SINOPSIS: cuando MangaDex la publica, la banda de la tarjeta la
+// lleva bajo el título en tono apagado (dos líneas), como las
+// tarjetas «De un tirón» — el Top 10 se queda limpio: el número
+// manda. (2) LA PIEZA «Recién actualizados» (icono schedule): las
+// series que se mueven ahora, cada tarjeta con su insignia de HORA
+// («hace 40 min», «hace 3 h») y su sinopsis: el tablón de noticias
+// del manga. (3) LA PIEZA «Por género» (icono filter_list): la fila
+// de géneros de las muestras, tarjeta ancha con el género grande y
+// una imagen horizontal debajo, cada una en un TONO DEL TEMA (la
+// ronda primaryContainer/surfaceVariant/secondary: Kino solo deja
+// los roles del tema en las piezas) y el FAVORITO del género dentro
+// (el más seguido de MangaDex: su imagen y su ficha al tocar — el
+// go.plugin se descarta desde el Inicio, el catálogo no se puede
+// abrir desde una pieza). El mapa de géneros y la fila viven en el
+// almacén: la pieza pinta sin red el resto del día. Sin nada, null
+// honesto, como toda pieza de la casa.
 // MangaTrack v0.9.3 «LA FIRMA DE LA CASA» — la persona actualizó y pidió
 // lo que faltaba: portadas del MISMO tamaño en todas las piezas (las
 // de fila de la 0.9.2 las achicaba) y tarjetas con identidad propia.
@@ -1395,7 +1414,7 @@
 // capítulos paginados y lector por cdn.zonatmo.to — su lado SFW
 // (erotic=0, como MangaOni con adulto=false; el +18 de la casa sigue
 // en TMOHentai).
-const VERSION = "0.9.3";
+const VERSION = "0.9.4";
 // 0.8.22 «EL VECINO DEL INICIO»: Kino 1.2.0 arregló el Inicio del
 // teléfono por pestañas y dejó que los plugins aportaran piezas.
 // MangaTrack estrena sus SECCIONES DEL INICIO (enhancements["44"],
@@ -6418,7 +6437,7 @@ export async function widget() {
 // plugin sigue siendo apiVersion 35 de base (la regla de la casa:
 // los Kinos viejos de la gente siguen actualizando).
 //
-// CUATRO PIEZAS, todas con toques que son puro «go» (nunca despiertan
+// SEIS PIEZAS, todas con toques que son puro «go» (nunca despiertan
 // al plugin: la receta de la guía):
 // · «sigue» (tabs manga + Para ti): «Seguir leyendo», el historial
 //   propio ordenado por lo último tocado, con su «Cap. N». SIN red:
@@ -6495,6 +6514,15 @@ function hsTarjeta(it, idx, numero, marca) {
         children: [{ type: "Text", text: titulo.slice(0, 60), textEn: titulo.slice(0, 60),
           style: "h5", bold: true, maxLines: 2 }] },
     ] };
+  // v0.9.4 — LA REDACCIÓN: cuando la tarjeta trae SINOPSIS (MangaDex
+  // la publica), la banda la estrena bajo el título en tono apagado,
+  // como las tarjetas «De un tirón» de las muestras de Kino. Las
+  // numeradas (el Top 10) se quedan limpias: el número manda.
+  const sino = !numero ? String((it && it.desc) || "").replace(/\s+/g, " ").trim().slice(0, 120) : "";
+  if (sino) {
+    card.children[1].children.push({ type: "Text", text: sino, textEn: sino,
+      style: "caption", color: "muted", maxLines: 2 });
+  }
   // La insignia de la esquina: la marca de la pieza (Cap. N / NUEVO) o
   // lo que traiga el riel.
   const label = String(marca || (it && it.label) || "").slice(0, 12);
@@ -6593,6 +6621,173 @@ async function hsNovedades() {
   return root ? { ttlMinutes: 180, root: root } : null;
 }
 
+// v0.9.4 — LA REDACCIÓN: dos piezas nuevas para el Inicio, al estilo
+// de las tarjetas de las muestras de Kino que pidió la persona:
+// · «emision» («Recién actualizados», icono schedule): las series que
+//   se mueven AHORA, cada tarjeta con su insignia de HORA («hace
+//   40 min», «hace 3 h» — la hora la publica MangaDex) y, cuando la
+//   hay, su sinopsis bajo el título: las tarjetas de periódico de las
+//   muestras. Primero su riel guardado (riel:hsUpd, 6 h de frescura);
+//   si no, MangaDex por último capítulo subido en la llamada corta.
+//   Sin nada que contar, null honesto.
+// · «generos» («Por género», icono filter_list): la fila de géneros de
+//   las muestras — tarjeta ancha con el NOMBRE DEL GÉNERO grande y una
+//   imagen horizontal debajo, cada una teñida con un TONO DEL TEMA
+//   (primaryContainer / surfaceVariant / secondary, la ronda): Kino
+//   no deja colores inventados en las piezas (solo los roles del
+//   tema), así que la fila alterna los tonos de la casa. Los géneros
+//   son los de MangaDex (Acción, Romance, Fantasía, Terror, Comedia,
+//   Deportes) y cada tarjeta lleva el FAVORITO del género (el más
+//   seguido de la casa): su imagen y, al tocarla, su ficha — Kino no
+//   deja abrir el catálogo del plugin desde el Inicio (el go.plugin
+//   se descarta), así que el toque es un go a la ficha del favorito.
+//   El mapa de géneros (riel:mdTags) y la fila armada (riel:hsGen)
+//   viven en el almacén: la pieza pinta sin red el resto del día
+//   (ttl 12 h) y sin nada, null honesto.
+function hsHace(ts) {
+  const d = Date.now() - (Number(ts) || 0);
+  if (!(d > 0)) return "ahora";
+  const min = Math.floor(d / 60000);
+  if (min < 60) return "hace " + Math.max(1, min) + " min";
+  const h = Math.floor(min / 60);
+  if (h < 24) return "hace " + h + " h";
+  const dias = Math.floor(h / 24);
+  if (dias < 30) return "hace " + dias + (dias === 1 ? " día" : " días");
+  const meses = Math.floor(dias / 30);
+  if (meses < 12) return "hace " + meses + (meses === 1 ? " mes" : " meses");
+  const anios = Math.floor(meses / 12);
+  return "hace " + anios + (anios === 1 ? " año" : " años");
+}
+
+var HS_EMISION_MS = 6 * 3600 * 1000;
+
+async function hsEmision() {
+  const c = getJsonCache("riel:hsUpd", null);
+  let items = (c && Array.isArray(c.items)) ? c.items.slice() : [];
+  if (!items.length || !(c && c.t) || Date.now() - c.t > HS_EMISION_MS) {
+    const frescos = await hsMd("order[latestUploadedChapter]=desc");
+    if (frescos && frescos.length) {
+      items = frescos;
+      setJsonCache("riel:hsUpd", { t: Date.now(), items: frescos.slice(0, 12) });
+    }
+  }
+  const cards = [];
+  const vistos = {};
+  for (let i = 0; i < items.length && cards.length < 10; i++) {
+    const u = String((items[i] && items[i].url) || "");
+    if (!u || vistos[u]) continue;
+    // La insignia es la HORA cuando la hay; sin hora (un riel viejo),
+    // lo que traiga la tarjeta o nada — nunca una hora inventada.
+    const hora = (items[i] && Number(items[i].ts)) ? hsHace(items[i].ts) : "";
+    const cd = hsTarjeta(items[i], cards.length, 0, hora);
+    if (!cd) continue;
+    vistos[u] = 1;
+    cards.push(cd);
+  }
+  if (!cards.length) return null;
+  const root = { type: "SingleChildScrollView", direction: "horizontal",
+    children: [{ type: "Row", padding: { x: 16 }, gap: 12,
+      crossAxisAlignment: "start", children: cards }] };
+  return { ttlMinutes: 60, root: root };
+}
+
+var HS_GENEROS = [
+  { es: "Acción", en: "Action" },
+  { es: "Romance", en: "Romance" },
+  { es: "Fantasía", en: "Fantasy" },
+  { es: "Terror", en: "Horror" },
+  { es: "Comedia", en: "Comedy" },
+  { es: "Deportes", en: "Sports" }
+];
+var HS_GEN_ROLES = ["primaryContainer", "surfaceVariant", "secondary"];
+var HS_GEN_MS = 12 * 3600 * 1000;
+
+// El mapa nombre→id de los géneros de MangaDex (/manga/tag), a salvo
+// en el almacén: ni siquiera la primera pieza del día gasta una
+// llamada extra en él.
+async function hsMdTags() {
+  const c = getJsonCache("riel:mdTags", null);
+  if (c && c.by) return c.by;
+  let by = {};
+  try {
+    const r = await kino.fetch(MD_API + "/manga/tag",
+      { headers: { Accept: "application/json" }, timeoutMs: 4500 });
+    if (r.ok) {
+      const j = await r.json();
+      const arr = (j && j.data) || [];
+      for (let i = 0; i < arr.length; i++) {
+        const t = arr[i];
+        if (t && t.id && t.attributes && t.attributes.name && t.attributes.name.en)
+          by[String(t.attributes.name.en)] = String(t.id);
+      }
+      setJsonCache("riel:mdTags", { by: by });
+    }
+  } catch (e) { log("homeSection tags: " + ((e && e.message) || e)); }
+  return by;
+}
+
+async function hsMdGenero(tagId) {
+  try {
+    const r = await kino.fetch(
+      MD_API + mdQuery("includedTags[]=" + tagId + "&includedTagsMode=AND&order[followedCount]=desc", 0, 6),
+      { headers: { Accept: "application/json" }, timeoutMs: 4500 });
+    if (!r.ok) return null;
+    return mdCards(await r.json(), 6);
+  } catch (e) { return null; }
+}
+
+async function hsGeneros() {
+  let cards = [];
+  const c = getJsonCache("riel:hsGen", null);
+  if (c && Array.isArray(c.cards) && c.cards.length && c.t && Date.now() - c.t <= HS_GEN_MS) {
+    cards = c.cards.slice(0, 6);
+  } else {
+    const by = await hsMdTags();
+    const res = await Promise.all(HS_GENEROS.map(async function (g) {
+      const id = by[g.en];
+      if (!id) return null;
+      const items = await hsMdGenero(id);
+      if (!items || !items.length) return null;
+      for (let i = 0; i < items.length; i++) {
+        const it = items[i];
+        if (it && it.url && it.title && it.poster && !hsEs18(it.url)) {
+          return { genero: g.es, generoEn: g.en, url: String(it.url),
+            title: String(it.title), poster: String(it.poster) };
+        }
+      }
+      return null;
+    }));
+    cards = res.filter(Boolean).slice(0, 6);
+    if (cards.length) setJsonCache("riel:hsGen", { t: Date.now(), cards: cards });
+    else if (c && Array.isArray(c.cards) && c.cards.length) cards = c.cards.slice(0, 6);
+  }
+  if (!cards.length) return null;
+  const hijos = [];
+  for (let i = 0; i < cards.length; i++) {
+    const g = cards[i];
+    const img = { type: "Image", url: g.poster, aspect: "16:9",
+      fit: "cover", focus: "top", radius: "medium",
+      alt: g.title, altEn: g.title,
+      fallback: { type: "Icon", name: "list", color: "muted" } };
+    const hdrs = imgHeadersDeUrl(g.url);
+    if (hdrs) img.headers = hdrs;
+    hijos.push({ type: "Card", flush: true, borderRadius: "large",
+      background: HS_GEN_ROLES[i % HS_GEN_ROLES.length],
+      onTap: { go: { screen: { route: "detail", args: { url: g.url } } } },
+      children: [{ type: "Column", width: 160, padding: { x: 12, top: 8, bottom: 12 },
+        gap: 8, children: [
+          { type: "Text", text: g.genero, textEn: g.generoEn, style: "h4", bold: true, maxLines: 1 },
+          img,
+          { type: "Text", text: g.title.slice(0, 40), textEn: g.title.slice(0, 40),
+            style: "caption", color: "muted", maxLines: 1 },
+        ] }] });
+  }
+  const root = { type: "SingleChildScrollView", direction: "horizontal",
+    children: [{ type: "Row", padding: { x: 16 }, gap: 12,
+      crossAxisAlignment: "start", children: hijos }] };
+  return { ttlMinutes: 720, root: root };
+}
+
 // La portada de la pestaña Manga: la última serie tocada («Sigue
 // leyendo») o, sin historial, lo más popular del riel (gira por día
 // para no clavar siempre la misma). Degradado cálido del dibujo 44.
@@ -6657,6 +6852,8 @@ export async function homeSection(ctx) {
     if (id === "sigue") return hsSigue();
     if (id === "populares") return await hsPopulares();
     if (id === "novedades") return await hsNovedades();
+    if (id === "emision") return await hsEmision();
+    if (id === "generos") return await hsGeneros();
     if (id === "portada") return hsPortada();
   } catch (e) {
     log("homeSection " + id + ": " + ((e && e.message) || e));
@@ -7636,8 +7833,18 @@ function mdCards(j, max) {
     // v0.4.45 — «más detalles»: MangaDex publica el número del último
     // capítulo de cada serie (lastChapter); viaja bajo el título.
     const lc = String((m.attributes && m.attributes.lastChapter) || "").trim();
+    // v0.9.4 — LA REDACCIÓN: las tarjetas de las piezas pueden vestir
+    // su SINOPSIS (attributes.description, el español primero) y su
+    // HORA (attributes.updatedAt, para la insignia «hace N» de la
+    // pieza «Recién actualizados»). Campos aditivos: los rieles y las
+    // búsquedas viejas que no los miran siguen iguales.
+    const dd = (m.attributes && m.attributes.description) || {};
+    const desc = String(dd.es || dd.en || "").replace(/\s+/g, " ").trim().slice(0, 140);
+    let ts = 0;
+    try { ts = Date.parse(String((m.attributes && m.attributes.updatedAt) || "")) || 0; } catch (eT) { ts = 0; }
     out.push({ url: "/title/" + m.id, title: mdTitulo(m), poster: mdPortada(m),
-      label: /^\d+([.]\d+)?$/.test(lc) ? "Cap. " + lc : "" });
+      label: /^\d+([.]\d+)?$/.test(lc) ? "Cap. " + lc : "" ,
+      desc: desc, ts: ts });
   }
   log("MD tarjetas: " + out.length);
   return out;

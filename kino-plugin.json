@@ -1,7 +1,7 @@
 {
   "id": "mangatrack",
   "name": "MangaTrack",
-  "version": "0.9.3",
+  "version": "0.9.4",
   "categories": [
     "manga"
   ],
@@ -175,6 +175,24 @@
           ]
         },
         {
+          "id": "emision",
+          "title": "Recién actualizados",
+          "titleEn": "Recently updated",
+          "icon": "schedule",
+          "tabs": [
+            "manga"
+          ]
+        },
+        {
+          "id": "generos",
+          "title": "Por género",
+          "titleEn": "By genre",
+          "icon": "filter_list",
+          "tabs": [
+            "manga"
+          ]
+        },
+        {
           "id": "portada",
           "kind": "cover",
           "title": "Tu manga de hoy",
@@ -245,7 +263,7 @@
   ],
   "signature": {
     "authorKey": "be399eb52081ebfee672d8dc768ee2ddb3c141a0fd55f8238c8c2290add57e7a",
-    "value": "dc87796de7ed6f1fe43f98996dc87cd540a73af351ac5980e5c5b03fe16030d48105699ac18bcc5579638520c75713d8f5cff17396169dffffc47c814e4d4007"
+    "value": "de5ee60f0112aa2ab3a9aedcf8e1a3afc5af809fa96301c5b555af2c3a96a48b86bc8685165fda7f9aed94f3eab51a5ca74968543efba1615c7b56b025aa3d09"
   },
   "provides": {
     "mangas": {
