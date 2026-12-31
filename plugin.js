@@ -1336,7 +1336,21 @@
 // capítulos paginados y lector por cdn.zonatmo.to — su lado SFW
 // (erotic=0, como MangaOni con adulto=false; el +18 de la casa sigue
 // en TMOHentai).
-const VERSION = "0.8.21";
+const VERSION = "0.8.22";
+// 0.8.22 «EL VECINO DEL INICIO»: Kino 1.2.0 arregló el Inicio del
+// teléfono por pestañas y dejó que los plugins aportaran piezas.
+// MangaTrack estrena sus SECCIONES DEL INICIO (enhancements["44"],
+// capability "homeSections"): «Seguir leyendo» (el historial propio,
+// sin red, sin las casas 18+), «Populares de manga» (el riel de la
+// fuente activa o MangaDex por seguidores), «Novedades de manga»
+// (el riel de recientes o MangaDex por último capítulo) y la PORTADA
+// de la pestaña Manga («Sigue leyendo» con la última serie tocada o
+// lo más popular del día, sobre un degradado cálido del dibujo 44).
+// Ningún toque despierta al plugin: son puro go a la ficha (route
+// detail). Y con las fuentes del apiVersion 44, los títulos de
+// sección del plugin estrenan la letra «bangers» (feature-detected
+// por caps). La base sigue en apiVersion 35: los Kinos viejos de la
+// gente siguen actualizando igual (el bloque 44 se ignora solo).
 // 0.8.21 «LA REVISIÓN DEL MODO 18+»: la persona pidió una revisión
 // profunda de la sección 18+ (casa por casa, sección por sección) y
 // clavó el síntoma con captura: «Populares de TMOHentai» y
@@ -6334,6 +6348,230 @@ export async function widget() {
   }
 }
 
+// ------------------------------------------------ v0.8.22 — SECCIONES
+// DEL INICIO DE KINO (apiVersion 44, Kino 1.2.0) ----------
+// Kino 1.2.0 arregló su Inicio del teléfono por pestañas (Para ti,
+// Películas, Series, Anime, MANGA, Doramas, Infantil) y dejó que los
+// plugins aportaran PIEZAS propias: filas y portadas que la persona
+// agrega en el editor del Inicio, bajo el nombre de MangaTrack (nada
+// se instala solo). Van por enhancements["44"] con la capability
+// "homeSections": un Kino anterior ignora el bloque entero y el
+// plugin sigue siendo apiVersion 35 de base (la regla de la casa:
+// los Kinos viejos de la gente siguen actualizando).
+//
+// CUATRO PIEZAS, todas con toques que son puro «go» (nunca despiertan
+// al plugin: la receta de la guía):
+// · «sigue» (tabs manga + Para ti): «Seguir leyendo», el historial
+//   propio ordenado por lo último tocado, con su «Cap. N». SIN red:
+//   puro almacén. Las series de las casas 18+ quedan fuera (la regla
+//   de las secciones de Kino aplica a plugins +18 enteros; siendo
+//   honestos, el Inicio del teléfono se queda con el lado SFW).
+// · «populares» (manga + Para ti): primero el riel «Populares» que
+//   guardó el Inicio del plugin (la fuente ACTIVA de la persona,
+//   decorada para las casas con muro); si no hay, MangaDex por
+//   seguidores en UNA llamada corta de 4,5 s (sin puente del
+//   traductor: aquí hay 8 s de techo y si no sale, null honesto).
+// · «novedades» (manga): el riel «Recientes» guardado o MangaDex por
+//   último capítulo subido (la misma llamada corta).
+// · «portada» (kind cover, manga): LA PORTADA de la pestaña: si hay
+//   historial, «Sigue leyendo» con la última serie tocada; si no, lo
+//   más popular del riel (elegido por el día, para que gire). Con el
+//   dibujo del apiVersion 44 lleva un degradado cálido suave (Kino
+//   elige si el texto va en negro o blanco encima).
+//
+// REGLAS DE LA CASA RESPETADAS: nulo cuando no hay nada (la pieza no
+// está y Kino vuelve a preguntar en una hora), ttlMinutes honestos
+// (30 min el historial, 3 h las listas, 4 h la portada), 10 tarjetas
+// (muy por debajo de los topes del contrato: 150 nodos, 24 imágenes,
+// 200 KB de respuesta, 8 s), sin homeSectionEvent (ningún toque llama
+// al plugin) y sjTgOk() SIN bóveda: en estas llamadas kino.vault
+// rechaza con permission_denied, así que si la verificación venció
+// la pieza simplemente no está hasta que la persona vuelva a abrir
+// MangaTrack (honesto, igual que el resto del plugin).
+var HS_RE_18 = /^\/(th|zt|nn|hn|ex)(\/|$)/;
+
+function hsEs18(url) { return HS_RE_18.test(String(url || "")); }
+
+// Las tarjetas de las secciones: columna de póster 2:3 + título (y
+// su etiqueta «Cap. N» si la trae). El toque es un go a la ficha del
+// plugin (route detail): Kino la abre sin despertarnos.
+function hsTarjeta(it, numero) {
+  const url = String((it && it.url) || "");
+  const titulo = String((it && it.title) || "").trim();
+  if (!url || !titulo || hsEs18(url)) return null;
+  const img = { type: "Image", url: String(it.poster || ""), aspect: "2:3",
+    fit: "cover", focus: "top", radius: "medium", alt: titulo, altEn: titulo,
+    fallback: { type: "Icon", name: "list", color: "muted" } };
+  const hdrs = imgHeadersDeUrl(url);
+  if (hdrs) img.headers = hdrs;
+  const nombre = (numero ? numero + ". " : "") + titulo.slice(0, 60);
+  const col = { type: "Column", width: 104, gap: 4,
+    onTap: { go: { screen: { route: "detail", args: { url: url } } } },
+    children: [
+      img,
+      { type: "Text", text: nombre, textEn: nombre, style: "caption", maxLines: 2 },
+    ] };
+  const label = String((it && it.label) || "").slice(0, 24);
+  if (label) col.children.push({ type: "Text", text: label, textEn: label,
+    style: "caption", maxLines: 1, color: "muted" });
+  return col;
+}
+
+// El riel horizontal: el margen de 16 va DENTRO de lo que se
+// desplaza (la fila nace donde el título de Kino y se sale por el
+// borde del teléfono — la receta de la guía).
+function hsRielDe(items, numerar) {
+  const cards = [];
+  const vistos = {};
+  for (let i = 0; i < items.length && cards.length < 10; i++) {
+    const u = String((items[i] && items[i].url) || "");
+    if (!u || vistos[u]) continue;
+    const c = hsTarjeta(items[i], numerar ? cards.length + 1 : 0);
+    if (!c) continue;
+    vistos[u] = 1;
+    cards.push(c);
+  }
+  if (!cards.length) return null;
+  return { type: "SingleChildScrollView", direction: "horizontal",
+    children: [{ type: "Row", padding: { x: 16 }, gap: 12,
+      crossAxisAlignment: "start", children: cards }] };
+}
+
+// El historial de la persona (la misma vista del riel «Seguir
+// leyendo» del Inicio del plugin), sin las casas 18+.
+function hsHistItems() {
+  const hh = hist();
+  const items = [];
+  for (const k of Object.keys(hh)) {
+    const h = hh[k] || {};
+    if (!h.title || hsEs18(k)) continue;
+    items.push({ url: k, title: String(h.title), poster: String(h.poster || ""),
+      label: String(h.num || "") !== "" ? "Cap. " + h.num : "", ts: Number(h.ts) || 0 });
+  }
+  items.sort((a, b) => b.ts - a.ts);
+  return items;
+}
+
+// MangaDex corto para las secciones: UNA llamada directa de 4,5 s,
+// sin el puente del traductor (el techo de homeSection son 8 s y un
+// fallo es null honesto, no un cuelgue).
+async function hsMd(extra) {
+  try {
+    const r = await kino.fetch(MD_API + mdQuery(extra, 0, 12),
+      { headers: { Accept: "application/json" }, timeoutMs: 4500 });
+    if (!r.ok) return [];
+    return mdCards(await r.json(), 12);
+  } catch (e) {
+    log("homeSection mangadex: " + ((e && e.message) || e));
+    return [];
+  }
+}
+
+// Un riel guardado por el Inicio del plugin, con las portadas de las
+// casas con muro cambiadas por sus copias locales (decoraMuros).
+function hsRielGuardado(clave) {
+  const r = getJsonCache(clave, null);
+  if (!r || !Array.isArray(r.items) || !r.items.length) return null;
+  let items = r.items.slice();
+  const fId = String(r.f || "");
+  if (fId === "manhwaweb" || fId === "mangasin") {
+    try { decoraMurosReset(); items = decoraMuros(items); } catch (e) {}
+  }
+  return items;
+}
+
+function hsSigue() {
+  const items = hsHistItems().slice(0, 10);
+  if (!items.length) return null;
+  const root = hsRielDe(items, false);
+  return root ? { ttlMinutes: 30, root: root } : null;
+}
+
+async function hsPopulares() {
+  let items = hsRielGuardado("riel:railPop");
+  if (!items || !items.length) items = await hsMd("order[followedCount]=desc");
+  if (!items || !items.length) return null;
+  const root = hsRielDe(items, true);
+  return root ? { ttlMinutes: 180, root: root } : null;
+}
+
+async function hsNovedades() {
+  let items = hsRielGuardado("riel:railRec");
+  if (!items || !items.length) items = await hsMd("order[latestUploadedChapter]=desc");
+  if (!items || !items.length) return null;
+  const root = hsRielDe(items, false);
+  return root ? { ttlMinutes: 180, root: root } : null;
+}
+
+// La portada de la pestaña Manga: la última serie tocada («Sigue
+// leyendo») o, sin historial, lo más popular del riel (gira por día
+// para no clavar siempre la misma). Degradado cálido del dibujo 44.
+function hsPortada() {
+  const propios = hsHistItems();
+  let it = null;
+  let modo = "";
+  if (propios.length) { it = propios[0]; modo = "sigue"; }
+  else {
+    const items = (hsRielGuardado("riel:railPop") || [])
+      .filter(function (x) { return x && x.url && x.title && !hsEs18(x.url); });
+    if (items.length) {
+      it = items[Math.floor(Date.now() / 86400000) % items.length];
+      modo = "popular";
+    }
+  }
+  if (!it) return null;
+  const img = { type: "Image", url: String(it.poster || ""), aspect: "2:3",
+    fit: "cover", focus: "top", radius: "large",
+    alt: String(it.title), altEn: String(it.title),
+    fallback: { type: "Icon", name: "list", color: "muted" } };
+  const hdrs = imgHeadersDeUrl(it.url);
+  if (hdrs) img.headers = hdrs;
+  const etiqueta = modo === "sigue"
+    ? { text: "Sigue leyendo", textEn: "Keep reading" }
+    : { text: "Lo más popular ahora", textEn: "Popular right now" };
+  const sub = modo === "sigue"
+    ? (it.label ? it.label + " · " : "") + "Toca para seguir donde quedaste"
+    : "Toca para ver la serie";
+  const subEn = modo === "sigue"
+    ? (it.label ? it.label + " · " : "") + "Tap to pick up where you left off"
+    : "Tap to open the series";
+  const root = { type: "Card", flush: true,
+    background: { type: "gradient", colors: ["#FDF3E3", "#F3DDBE"], angle: 160 },
+    onTap: { go: { screen: { route: "detail", args: { url: String(it.url) } } } },
+    children: [{ type: "Row", padding: { x: 16, y: 16 }, gap: 14, crossAxisAlignment: "center",
+      children: [
+        img,
+        { type: "Column", flex: 1, gap: 6, children: [
+          { type: "Text", text: etiqueta.text, textEn: etiqueta.textEn,
+            style: "caption", bold: true, color: "primary" },
+          { type: "Text", text: String(it.title).slice(0, 80), textEn: String(it.title).slice(0, 80),
+            style: "h3", bold: true, maxLines: 2 },
+          { type: "Text", text: sub, textEn: subEn, style: "caption", color: "muted", maxLines: 2 },
+        ] },
+        { type: "Icon", name: "arrow_forward", color: "muted" },
+      ] }] };
+  return { ttlMinutes: 240, root: root };
+}
+
+export async function homeSection(ctx) {
+  await null;
+  const c = (ctx && typeof ctx === "object") ? ctx : {};
+  const id = String(c.id || "");
+  try {
+    // Sin verificación viva la pieza no está (aquí no hay bóveda:
+    // kino.vault rechaza en estas llamadas). Al reabrir MangaTrack
+    // la verificación se refresca y las piezas vuelven.
+    if (!sjTgOk()) return null;
+    if (id === "sigue") return hsSigue();
+    if (id === "populares") return await hsPopulares();
+    if (id === "novedades") return await hsNovedades();
+    if (id === "portada") return hsPortada();
+  } catch (e) {
+    log("homeSection " + id + ": " + ((e && e.message) || e));
+  }
+  return null;
+}
+
 // ---------- v0.5.2 — resolve y search: la llave del widget ----------
 // El selector de widget del launcher solo ofrece plugins que declaran
 // homeWidget en capabilities BASE (las otorgadas por enhancements no
@@ -9188,9 +9426,16 @@ function posterCard(it, prefix, rail) {
 // COLOR PRIMARIO del tema, bold (el verde de los títulos de Fylmo en
 // las capturas de la persona), con su insignia de contador de siempre
 // («Lo que sigo 500», el pedido de la 0.5.11, intacto).
+var FUENTE_PROPIA = false; // v0.8.22: se enciende cuando este Kino trae las fuentes (caps "fonts", apiVersion 44)
+
 function seccionHeader(titulo, tituloEn, n, verMasKey, verMasEvento) {
-  const row = [{ type: "Text", text: String(titulo || ""), textEn: String(tituloEn || titulo || ""),
-    style: "h3", bold: true, color: "primary" }];
+  // v0.8.22 — con la fuente propia disponible (Kino 1.2.0 y la
+  // «bangers» del manifiesto), los títulos de sección estrenan su
+  // letra de cómic; sin caps, el estilo de siempre intacto.
+  const tRow = { type: "Text", text: String(titulo || ""), textEn: String(tituloEn || titulo || ""),
+    style: "h3", bold: true, color: "primary" };
+  if (FUENTE_PROPIA) { tRow.font = "bangers"; tRow.size = 24; }
+  const row = [tRow];
   if (n) row.push({ type: "Badge", text: String(n) });
   // v0.8.0 — el «Ver más» SUBE al encabezado (la flecha a la derecha
   // de los plugins de video): Spacer empuja el botón al borde y el
@@ -12087,6 +12332,9 @@ function cuerpoFlexDe(b) {
 
 export async function screen(ev) {
   const state = (ev && ev.state) || {};
+  // v0.8.22 — feature-detect de las fuentes propias (caps "fonts"):
+  // solo un Kino 1.2.0+ con el bloque 44 aplicado las dibuja.
+  try { FUENTE_PROPIA = !!(ev && ev.caps && ev.caps.indexOf && ev.caps.indexOf("fonts") >= 0); } catch (e) {}
   if (!sjTgOk()) {
     var sjTgR = await sjTgVerificar();
     if (!sjTgR.ok) return sjTgVista(sjTgR.razon);
@@ -12325,6 +12573,9 @@ async function catalogoSiguiente() {
 export async function screenEvent(ev) {
   const name = ev.name;
   const state = ev.state || {};
+  // v0.8.22 — lo mismo que screen: las caps de este Kino dicen si
+  // la fuente propia se dibuja (apiVersion 44).
+  try { FUENTE_PROPIA = !!(ev && ev.caps && ev.caps.indexOf && ev.caps.indexOf("fonts") >= 0); } catch (e) {}
   if (name === 'sjTgVerificar') {
     const rTg = await sjTgVerificar();
     return rTg.ok ? { go: { screen: {} } } : { state: { sjTgRazon: rTg.razon } };
