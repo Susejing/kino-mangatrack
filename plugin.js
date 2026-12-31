@@ -1336,7 +1336,31 @@
 // capítulos paginados y lector por cdn.zonatmo.to — su lado SFW
 // (erotic=0, como MangaOni con adulto=false; el +18 de la casa sigue
 // en TMOHentai).
-const VERSION = "0.8.19";
+const VERSION = "0.8.20";
+// 0.8.20 «LA UNDÉCIMA FUENTE / ZonaTMO.org, la Casa Viva»: la
+// continuación natural del capítulo fantasma. zonatmo.to (la casa
+// ORIGINAL de la 0.8.17) quedó CONGELADA: sus últimas subidas reales
+// son del 8-jun-2026 y su CDN sirve capítulos enteros con el cuerpo
+// vacío (la 0.8.19 lo confesaba con la sonda). El ESPEJO
+// zonatmo.org sigue VIVO — la persona lo vio con sus ojos: subidas
+// del mismo día (Blue Lock 370.5 del 2-dic-2026 por el bot de la
+// casa, grupos reales, comunidad activa) — y pidió traerlo. Es la
+// undécima fuente: misma plataforma de siempre de TMO, receta de la
+// extensión keiyoushi «zonatmoorgunoriginal» — la /biblioteca por su
+// ruta XHR (JSON {html} con el grid, como TMOHentai), las recién
+// subidas de /ultimas-subidas (filas sin enlace que se resuelven con
+// el /api/search/suggest de la casa), fichas /library/<type>/<id>/
+// <slug> con .zt-hd__* — y sus otros nombres (p.zt-hd__alt +
+// details.zt-hd__alts) viajan como meta.alts, la paridad de la
+// 0.8.18: la misma serie marca en AniTrack desde aquí igual que
+// desde MangaDex o Mangas Oni —, capítulos li.upload-link con
+// data-chapter-number (varios grupos por número: manda el primero) y
+// el lector #reader-wrap img.reader-image. Géneros dinámicos de la
+// casa (labels gender_<id>) cacheados una semana. Construida a
+// ciegas contra esa receta (el .org bloquea el sondeo automatizado
+// desde esta casa de pruebas, igual que TMOHentai, que funciona en
+// el teléfono): si algo no casa, el Registro queda lleno de huellas
+// para afinar sin adivinar.
 // 0.8.19 «EL CAPÍTULO FANTASMA»: la persona topó con «¡Mi Hija es un
 // Dragón!» en ZonaTMO: la ficha y la lista de capítulos cargan pero
 // el lector pintaba TODAS las páginas en negro. Sonda a fondo con la
@@ -1516,6 +1540,13 @@ const FUENTES = [
   // /wp-api/api (receta de la extensión oficial multisrc zonatmo de
   // keiyoushi) y sus páginas se sirven de cdn.zonatmo.to.
   { id: "zonatmo", nombre: "ZonaTMO", base: "https://zonatmo.to" },
+  // v0.8.20 — la undécima fuente: ZonaTMO.org, el ESPEJO VIVO de la
+  // casa (zonatmo.to, la original, quedó congelada en jun-2026 y su
+  // CDN sirve capítulos vacíos; el .org sigue subiendo capítulos al
+  // día, verificado en vivo el 31-dic-2026). HTML clásico de la
+  // plataforma (biblioteca XHR + /ultimas-subidas + suggest), la
+  // receta de la extensión keiyoushi zonatmoorgunoriginal.
+  { id: "zonatmoorg", nombre: "ZonaTMO.org", base: "https://zonatmo.org" },
 ];
 
 // v0.4.105 — LA SECCIÓN 18+ (petición del 29 nov, con la captura de la
@@ -1657,6 +1688,9 @@ function fuenteDeUrl(url) {
   // ZonaTMO: series en /zt/manga/<slug>/ y capítulos en
   // /zt/manga/<slug>/<capSlug>/ (el prefijo /zt/ es exclusivo).
   if (/^[/]zt[/]manga[/][^/]+(?:[/][^/]+)?[/]?$/.test(u)) return fuentePorId("zonatmo");
+  // ZonaTMO.org: series en /zo/library/<type>/<id>/<slug>/ y capítulos
+  // en /zo/view_uploads/<id>/ (el prefijo /zo/ es exclusivo).
+  if (/^[/]zo[/](?:library|view_uploads)[/]/.test(u)) return fuentePorId("zonatmoorg");
   // v0.4.105 — las 18+: Hitomi /hn/g/<gid>, TMOHentai /th/<ruta>,
   // NHentai /nn/g/<gid>/<token>/ y ExHentai /ex/g/<gid>/<token>/
   // (prefijos exclusivos, sin choque con las fuentes normales).
@@ -3664,6 +3698,441 @@ async function ztSondaRoto(primerUrl) {
   }
 }
 
+// --------------------------------------------- ZonaTMO.org (zo)
+// v0.8.20 — LA UNDÉCIMA FUENTE: ZonaTMO.org, el ESPEJO VIVO de la casa
+// TMO. La historia quedó contada en la 0.8.19: zonatmo.to (la original)
+// quedó CONGELADA (sus últimas subidas reales son del 8-jun-2026) y su
+// CDN sirve capítulos con el cuerpo vacío; el espejo .org sigue VIVO
+// (subidas del mismo día, con grupos y bot de la casa — la persona lo
+// comprobó con sus ojos y pidió traerlo). Receta de la extensión
+// keiyoushi «zonatmoorgunoriginal»: HTML clásico de la plataforma —
+// la /biblioteca atiende título, filtros y orden SOLO por su ruta XHR
+// (X-Requested-With, responde JSON {html} con el grid), las recién
+// subidas en /ultimas-subidas (filas .upload-file-row SIN enlace a la
+// ficha: cada título se resuelve con /api/search/suggest), la ficha
+// /library/<type>/<id>/<slug> con .zt-hd__* — y sus OTROS NOMBRES en
+// p.zt-hd__alt + details.zt-hd__alts viajan como meta.alts (la paridad
+// de la 0.8.18: la misma serie marca en AniTrack desde aquí igual que
+// desde MangaDex o Mangas Oni) —, capítulos li.upload-link con
+// data-chapter-number y enlaces /view_uploads/<id> (VARIOS grupos
+// pueden subir el MISMO número: manda el primero) y el lector
+// #reader-wrap img.reader-image. Construida a ciegas contra esa
+// receta (el .org bloquea el sondeo automatizado de esta casa de
+// pruebas), igual que TMOHentai — que funciona en el teléfono.
+const ZO_BASE = "https://zonatmo.org";
+let zoUltimoPedido = 0;
+
+function zoAbs(u) {
+  const s = String(u || "");
+  if (!s) return "";
+  if (s.indexOf("//") === 0) return "https:" + s;
+  if (s.indexOf("http") === 0) return s;
+  return ZO_BASE + (s.charAt(0) === "/" ? "" : "/") + s;
+}
+
+// La casa pide calma (su extensión oficial anda a 2 por segundo): cada
+// pedido espera su turno con el reloj, a 600 ms.
+async function zoGet(ruta) {
+  const espera = 600 - (Date.now() - zoUltimoPedido);
+  if (espera > 0) await kino.sleep(espera);
+  zoUltimoPedido = Date.now();
+  const r = await kino.fetch(ZO_BASE + ruta, {
+    headers: {
+      Accept: "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
+      "Accept-Language": "es-419,es;q=0.9",
+      "User-Agent": UA_MOVIL,
+      Referer: ZO_BASE + "/",
+    },
+    timeoutMs: 10000,
+  });
+  if (!r.ok) throw kino.error("network", "HTTP " + r.status, {
+    userMessage: "No se pudo conectar con ZonaTMO.org (HTTP " + r.status + "). Inténtalo de nuevo.",
+  });
+  const zoTxt = await r.text();
+  log("ZO GET " + ruta.slice(0, 60) + " → " + r.status + ", " + zoTxt.length + "b");
+  return zoTxt;
+}
+
+// La /biblioteca de verdad: sus filtros y su orden viajan por la ruta
+// XHR de la casa (JSON {html} con el grid), como en tmohentai.app —
+// la plataforma es la misma. Respaldo: si el XHR no existe o no trae
+// tarjetas, el GET de siempre.
+async function zoBiblio(ruta) {
+  try {
+    const espera = 600 - (Date.now() - zoUltimoPedido);
+    if (espera > 0) await kino.sleep(espera);
+    zoUltimoPedido = Date.now();
+    const r = await kino.fetch(ZO_BASE + ruta, {
+      headers: {
+        Accept: "application/json, text/plain, */*",
+        "X-Requested-With": "XMLHttpRequest",
+        "Accept-Language": "es-419,es;q=0.9",
+        "User-Agent": UA_MOVIL,
+        Referer: ZO_BASE + "/biblioteca",
+      },
+      timeoutMs: 10000,
+    });
+    if (!r.ok) throw new Error("HTTP " + r.status);
+    const txt = await r.text();
+    let html = String(txt);
+    if (html.charAt(0) === "{") {
+      const j = JSON.parse(txt);
+      html = String(j.html || "");
+    }
+    if (html.length < 50 || html.indexOf("/library/") < 0) {
+      throw new Error("XHR sin tarjetas (" + html.length + "b)");
+    }
+    log("ZO biblio XHR: " + ruta.slice(0, 60) + " → " + html.length + "b");
+    return html;
+  } catch (eE) {
+    log("ZO biblio XHR falló (" + ((eE && eE.message) || eE) + "): GET de siempre");
+    return zoGet(ruta);
+  }
+}
+
+// Las tarjetas del grid #library-grid: enlaces /library/<type>/<id>/<slug>
+// con el título en h4.thumbnail-title[title] y la portada en
+// img.cover-bg-img (primeraImgDe ya prefiere data-src).
+function zoCards(html, max) {
+  const out = [];
+  const seen = {};
+  const re = /<a[^>]*href=(["'])([^"']*\/library\/[^"']*)\1[^>]*>([\s\S]{10,20000}?)<\/a>/gi;
+  let m;
+  while ((m = re.exec(html)) !== null && out.length < max) {
+    const b = m[3];
+    const ruta = String(m[2]).replace(/^https?:\/\/[^/]+/i, "").replace(/[?#].*$/, "");
+    const t = (b.match(/<h4[^>]*\btitle="([^"]+)"/i)
+      || b.match(/<h4[^>]*class=["'][^"']*thumbnail-title[^"']*["'][^>]*>([\s\S]{1,300}?)<\/h4>/i)
+      || b.match(/<h[1-6][^>]*>([\s\S]{1,300}?)<\/h[1-6]>/i) || ["", ""])[1] || "";
+    const tit = clean(String(t).replace(/<[^>]*>/g, " "));
+    const img = primeraImgDe(b);
+    if (!tit || !ruta || seen[ruta]) continue;
+    seen[ruta] = 1;
+    out.push({ url: "/zo" + (ruta.charAt(0) === "/" ? "" : "/") + ruta, title: tit, poster: zoAbs(img) });
+  }
+  log("ZO tarjetas: " + out.length);
+  if (!out.length) {
+    const h = String(html || "");
+    const nL = (h.match(/\/library\//g) || []).length;
+    log("ZO html: " + h.length + "b, /library/ x" + nL
+      + ": " + h.replace(/\s+/g, " ").slice(0, 300));
+  }
+  return out;
+}
+
+// El resolvedor de la casa: /api/search/suggest?q= devuelve el arreglo
+// [{title,url,type,cover_url}] — la primera entrada /library/ gana.
+async function zoSuggest(titulo) {
+  const r = await kino.fetch(ZO_BASE + "/api/search/suggest?q=" + encodeURIComponent(titulo), {
+    headers: {
+      Accept: "application/json, text/plain, */*",
+      "X-Requested-With": "XMLHttpRequest",
+      "User-Agent": UA_MOVIL,
+      Referer: ZO_BASE + "/",
+    },
+    timeoutMs: 10000,
+  });
+  if (!r.ok) throw new Error("HTTP " + r.status);
+  const arr = JSON.parse(await r.text());
+  if (!Array.isArray(arr) || !arr.length) return null;
+  const t = String(titulo).trim().toLowerCase();
+  const conBiblio = arr.filter((x) => x && String(x.url || "").indexOf("/library/") >= 0);
+  if (!conBiblio.length) return null;
+  const hit = conBiblio.find((x) => String(x.title || "").trim().toLowerCase() === t) || conBiblio[0];
+  const ruta = String(hit.url || "").replace(/^https?:\/\/[^/]+/i, "").replace(/[?#].*$/, "");
+  if (ruta.indexOf("/library/") !== 0) return null;
+  return { ruta: ruta, poster: String(hit.cover_url || hit.cover || "") };
+}
+
+// La ruta de la biblioteca con los filtros del catálogo (la firma de la
+// casa: title, _pg, filter_by, order_item/order_dir, type, demography,
+// status, genders[] y la página). Sin orden elegido NO se mandan los
+// parámetros de orden: la casa sirve su página como siempre.
+function zoRutaBiblio(cat, page1, q) {
+  const c = cat || {};
+  let p = "/biblioteca?title=" + encodeURIComponent(q || "") + "&_pg=1"
+    + "&filter_by=" + encodeURIComponent(c.filterBy || "");
+  if (c.order) p += "&order_item=" + encodeURIComponent(c.order)
+    + "&order_dir=" + encodeURIComponent(c.orderDir || "desc");
+  p += "&type=" + encodeURIComponent(c.type || "")
+    + "&demography=" + encodeURIComponent(c.demo || "")
+    + "&status=" + encodeURIComponent(c.status || "");
+  if (c.genre) p += "&genders[]=" + encodeURIComponent(c.genre);
+  p += "&page=" + Math.max(1, page1 || 1);
+  return p;
+}
+
+// Una página de la biblioteca a tarjetas (populares = likes_count,
+// recientes de respaldo = creation).
+async function zoHome(page, orden, max) {
+  return zoCards(await zoBiblio(zoRutaBiblio({ order: orden || "likes_count", orderDir: "desc" },
+    page, "")), max || 20);
+}
+
+// Los tipos que etiquetan las filas de /ultimas-subidas (data-zt-type).
+const ZO_TIPO_LABEL = { manga: "Manga", manhwa: "Manhwa", manhua: "Manhua", webtoon: "Webtoon",
+  novel: "Novela", comic: "Comic", one_shot: "One shot", doujinshi: "Doujinshi", oel: "OEL" };
+
+// Los filtros estáticos de la biblioteca del .org (los mismos valores
+// de la extensión keiyoushi zonatmoorgunoriginal, Filters.kt); los
+// géneros son dinámicos (zoGeneros).
+const ZO_TIPOS = [["", "Cualquier tipo"], ["manga", "Manga"], ["manhua", "Manhua"],
+  ["manhwa", "Manhwa"], ["webtoon", "Webtoon"], ["novel", "Novela"], ["comic", "Comic"],
+  ["one_shot", "One shot"], ["doujinshi", "Doujinshi"], ["oel", "OEL"]];
+const ZO_DEMO = [["", "Cualquiera"], ["seinen", "Seinen"], ["shoujo", "Shojo"],
+  ["shounen", "Shonen"], ["josei", "Josei"], ["kodomo", "Kodomo"]];
+const ZO_ESTADOS = [["", "Cualquier estado"], ["ongoing", "En emisión"],
+  ["completed", "Completado"], ["ended", "Finalizado"], ["hiatus", "En pausa"],
+  ["cancelled", "Cancelado"]];
+const ORDEN_ZO = [["", "Como la página"], ["likes_count", "Más me gusta"],
+  ["creation", "Recientes"], ["score", "Puntuación"], ["alphabetically", "A-Z"],
+  ["num_chapters", "Más capítulos"], ["release_date", "Fecha de estreno"]];
+
+// Las recién subidas de VERDAD: /ultimas-subidas con filas
+// .upload-file-row (la misma página que la persona ve en el navegador)
+// — la fila trae el título (.upc__title) pero NO el enlace a la ficha:
+// cada título se resuelve con el suggest (tope de 10 resoluciones por
+// página, el presupuesto del teléfono). Sin filas → null y la
+// biblioteca por creation queda de respaldo.
+async function zoSubidas(page) {
+  try {
+    const html = await zoGet("/ultimas-subidas?page=" + Math.max(1, page));
+    const H = String(html);
+    const filas = H.split(/class=["'][^"']*upload-file-row[^"']*["']/i).slice(1);
+    if (!filas.length) {
+      log("ZO subidas: sin filas, caigo a la biblioteca");
+      return null;
+    }
+    const items = [];
+    for (const fila of filas) {
+      if (items.length >= 10) break;
+      const mt = fila.match(/upc__title[^>]*>([\s\S]{1,300}?)<\//i)
+        || fila.match(/<h[1-6][^>]*>([\s\S]{1,300}?)<\//i);
+      const tit = clean(String(mt ? mt[1] : "").replace(/<[^>]*>/g, " "));
+      if (!tit) continue;
+      try {
+        const res = await zoSuggest(tit);
+        if (!res) continue;
+        const tp = (fila.match(/data-zt-type=["']([^"']+)["']/i) || ["", ""])[1];
+        items.push({ url: "/zo" + (res.ruta.charAt(0) === "/" ? "" : "/") + res.ruta, title: tit,
+          poster: zoAbs(res.poster || primeraImgDe(fila)), label: ZO_TIPO_LABEL[tp] || "" });
+      } catch (eS) {
+        log("ZO subidas: «" + tit.slice(0, 40) + "» sin resolver ("
+          + ((eS && eS.message) || eS) + ")");
+      }
+    }
+    log("ZO subidas: " + filas.length + " filas, " + items.length + " resueltas");
+    if (!items.length) return null;
+    return items;
+  } catch (eU) {
+    log("ZO subidas falló (" + ((eU && eU.message) || eU) + "): caigo a la biblioteca");
+    return null;
+  }
+}
+
+// Los géneros de la casa son DINÁMICOS (labels for="gender_<id>" en la
+// /biblioteca): se bajan UNA vez y viven una semana en el almacén (el
+// patrón de las opciones de Mangas.in).
+function zoGuardarGeneros(html) {
+  const h = String(html || "");
+  const out = [];
+  const re = /<label[^>]*\bfor=["']gender_(\d+)["'][^>]*>([\s\S]{0,150}?)<\/label>/gi;
+  let m;
+  while ((m = re.exec(h)) && out.length < 90) {
+    const id = m[1];
+    const t = clean(String(m[2]).replace(/<[^>]*>/g, " "));
+    if (id && t) out.push([id, t]);
+  }
+  if (out.length) {
+    setJson("zoCats", { ts: Date.now(), cats: out });
+    log("ZO géneros guardados: " + out.length);
+    return true;
+  }
+  return false;
+}
+
+function zoGeneros() {
+  const base = [["", "Todos los géneros"]];
+  const c = getJson("zoCats", null);
+  const cats = (c && Array.isArray(c.cats)) ? c.cats : [];
+  for (let i = 0; i < cats.length && i < 90; i++) base.push([String(cats[i][0]), String(cats[i][1])]);
+  return base;
+}
+
+// El catálogo completo del .org: la biblioteca con sus filtros (el
+// «hay más» lo declara el rel=next del grid) y los géneros dinámicos
+// refrescados si aún no han llegado.
+async function zoCatalog(cat, page1) {
+  try {
+    const gc = getJson("zoCats", null);
+    if (!gc || !Array.isArray(gc.cats) || !gc.cats.length) {
+      zoGuardarGeneros(await zoGet("/biblioteca?page=1"));
+    }
+  } catch (eG) { log("ZO géneros: " + ((eG && eG.message) || eG)); }
+  const ruta = zoRutaBiblio(cat, page1, "");
+  log("ZO catálogo: " + ruta);
+  const html = await zoBiblio(ruta);
+  const items = zoCards(html, CAT_POR_PAG);
+  const tm = html.match(/([\d][\d,]*)\s*(?:series|mangas|resultados)/i);
+  const num = tm ? tm[1].replace(/[^0-9]/g, "") : "";
+  return { items: items, mas: items.length > 0 && /rel=["']next["']/i.test(html),
+    totalTxt: num ? num.replace(/(\d)(?=(\d{3})+$)/g, "$1.") : "" };
+}
+
+async function zoBuscar(q) {
+  const qq = String(q || "").trim();
+  if (!qq) return [];
+  return zoCards(await zoBiblio(zoRutaBiblio({}, 1, qq)), 30);
+}
+
+// La ficha: título h1.zt-hd__title, portada .zt-hd__cover img, autor
+// (.zt-hd__facts con filter_by=author), géneros a.zt-hd__genre, estado
+// .zt-hd__state--publishing/ended/hiatus/cancelled, los OTROS NOMBRES
+// (p.zt-hd__alt con «; » + details.zt-hd__alts) y la sinopsis
+// #manga-synopsis. Capítulos: li.upload-link con data-chapter-number y
+// su primer enlace /view_uploads/ (varios grupos pueden subir el MISMO
+// número: manda el primero).
+async function zoSerie(url) {
+  const ruta = String(url || "").replace(/^[/]zo/, "").replace(/[?#].*$/, "");
+  if (!/^[/]library[/][^/]+[/][^/]+[/][^/]+/.test(ruta)) {
+    return { meta: { title: "Serie", poster: "", overview: "" }, chapters: [] };
+  }
+  const html = await zoGet(ruta);
+  const H = String(html);
+  const titulo = clean(((((H.match(/<h1[^>]*class=["'][^"']*zt-hd__title[^"']*["'][^>]*>([\s\S]*?)<\/h1>/i)
+    || H.match(/<h1[^>]*>([\s\S]*?)<\/h1>/i)) || ["", ""])[1]) || "").replace(/<[^>]*>/g, " "));
+  const iCov = H.search(/zt-hd__cover/i);
+  const tagCov = iCov >= 0
+    ? ((H.slice(iCov, iCov + 900).match(/<img[^>]*>/i) || [""])[0])
+    : ((H.match(/<img[^>]*class=["'][^"']*cover[^"']*["'][^>]*>/i) || [""])[0]);
+  const cov = zoAbs((tagCov.match(/\b(?:data-src|data-lazy-src|src)="([^"]+)"/i) || ["", ""])[1] || "");
+  const sin = clean((((H.match(/id=["']manga-synopsis["'][^>]*>([\s\S]{0,4000}?)<\/(?:p|div)>/i)
+    || ["", ""])[1]) || "").replace(/<[^>]*>/g, " "));
+  const meta = { title: titulo || "Serie", poster: cov, overview: sin.slice(0, 600) };
+  const autores = [];
+  const reAut = /<a[^>]*href=["'][^"']*filter_by=author[^"']*["'][^>]*>([\s\S]{0,120}?)<\/a>/gi;
+  let mA;
+  while ((mA = reAut.exec(H)) && autores.length < 3) {
+    const n = clean(String(mA[1]).replace(/<[^>]*>/g, " "));
+    if (n && n.toLowerCase() !== "desconocido" && autores.indexOf(n) < 0) autores.push(n);
+  }
+  if (autores.length) meta.autor = autores.join(", ");
+  const generos = [];
+  const reG = /<a[^>]*class=["'][^"']*zt-hd__genre[^"']*["'][^>]*>([\s\S]{0,80}?)<\/a>/gi;
+  let mG;
+  while ((mG = reG.exec(H)) && generos.length < 14) {
+    const g = clean(String(mG[1]).replace(/<[^>]*>/g, " "));
+    if (g) generos.push(g);
+  }
+  if (generos.length) meta.generos = generosLimpia(generos);
+  const est = (H.match(/class=["'][^"']*zt-hd__state--(publishing|ended|hiatus|cancelled)[^"']*["']/i) || ["", ""])[1];
+  if (est) meta.estado = est === "publishing" ? "En curso"
+    : (est === "hiatus" || est === "cancelled") ? "Pausado" : "Completo";
+  // v0.8.18 (paridad) — LOS OTROS NOMBRES: p.zt-hd__alt (separados por
+  // «; ») y los del details.zt-hd__alts viajan como meta.alts para que
+  // AniTrack los pruebe cuando el título en español no calce. Sin el
+  // propio título, sin repetidos, hasta 4.
+  const zoAltLimpia = (s) => {
+    let t = clean(String(s || "")).trim();
+    const mm = t.match(/^([^:]{8,40}):\s*(.+)$/);
+    if (mm && /\b(como|nombres|conocid|otro|tambi)/i.test(mm[1])) t = mm[2].trim();
+    return t;
+  };
+  const alts = [];
+  const altsSuma = (v) => {
+    const s = zoAltLimpia(v);
+    if (s && s.length >= 2 && s !== titulo && alts.indexOf(s) < 0 && alts.length < 4) alts.push(s);
+  };
+  const mAlt = H.match(/<p[^>]*class=["'][^"']*zt-hd__alt[^"']*["'][^>]*>([\s\S]*?)<\/p>/i);
+  if (mAlt) {
+    const partes = String(mAlt[1]).replace(/<[^>]*>/g, " ").split(/;\s*/);
+    for (const s of partes) altsSuma(s);
+  }
+  const mAlts = H.match(/zt-hd__alts[\s\S]{0,3000}?<\/details>/i);
+  if (mAlts) {
+    const reLi = /<li[^>]*>([\s\S]{0,150}?)<\/li>/gi;
+    let mL;
+    while ((mL = reLi.exec(mAlts[0]))) altsSuma(mL[1]);
+  }
+  if (alts.length) meta.alts = alts;
+  // Los capítulos: cada li.upload-link con su data-chapter-number; el
+  // primer enlace /view_uploads/ del bloque (varios grupos pueden subir
+  // el mismo número: manda el primero).
+  const caps = [];
+  const vistosNum = {};
+  const reLi2 = /<li([^>]*class=["'][^"']*upload-link[^"']*["'][^>]*)>/gi;
+  let mL2;
+  while ((mL2 = reLi2.exec(H)) && caps.length < MAX_CAPS) {
+    const attrs = mL2[1];
+    const desde = mL2.index + mL2[0].length;
+    const fin = H.indexOf("</li>", desde);
+    const bl = H.slice(desde, fin > 0 ? Math.min(fin, desde + 3000) : desde + 3000);
+    const numBruto = (attrs.match(/data-chapter-number=["']([^"']+)["']/i) || ["", ""])[1]
+      || (bl.match(/data-chapter-number=["']([^"']+)["']/i) || ["", ""])[1] || "";
+    const mUrl = bl.match(/href=["']([^"']*\/view_uploads\/[^"']+)["']/i);
+    if (!mUrl) continue;
+    const rutaC = String(mUrl[1]).replace(/^https?:\/\/[^/]+/i, "").replace(/[?#].*$/, "");
+    const num = clean(String(numBruto)) || String(caps.length + 1);
+    if (vistosNum[num]) continue;
+    vistosNum[num] = 1;
+    caps.push({ num: num, title: "Capítulo " + num.replace(/\.0$/, ""),
+      url: "/zo" + (rutaC.charAt(0) === "/" ? "" : "/") + rutaC });
+  }
+  caps.sort(function (a, b) { return (parseFloat(a.num) || 0) - (parseFloat(b.num) || 0); });
+  meta.totalCaps = caps.length;
+  log("ZO ficha: «" + meta.title + "» con " + caps.length + " capítulos"
+    + (meta.alts ? ", " + meta.alts.length + " otros nombres" : ""));
+  if (!caps.length) {
+    const nV = (H.match(/view_uploads/g) || []).length;
+    const nL = (H.match(/upload-link/g) || []).length;
+    log("ZO ficha 0 caps: " + H.length + "b, upload-link x" + nL + ", view_uploads x" + nV);
+    return { meta: meta, chapters: [],
+      aviso: "ZonaTMO.org no trajo capítulos de esta serie: puede que la hayan retirado." };
+  }
+  return { meta: meta, chapters: caps.slice(0, TOPE_CAPS_SERIE) };
+}
+
+// El lector: /view_uploads/<id> con #reader-wrap img.reader-image
+// (con el respaldo de siempre: las <img> con extensión de imagen de la
+// zona del lector, por si el marcado renombró la clase).
+async function zoImages(url) {
+  const ruta = String(url || "").replace(/^[/]zo/, "").replace(/[?#].*$/, "");
+  if (!/^[/]view_uploads[/]/.test(ruta)) return [];
+  const html = await zoGet(ruta);
+  const out = [];
+  const seen = {};
+  const empuja = (u) => {
+    const uu = zoAbs(u);
+    if (!uu || uu.indexOf("data:") === 0 || seen[uu]) return;
+    seen[uu] = 1;
+    out.push(uu);
+  };
+  const re = /<img[^>]*class=["'][^"']*reader-image[^"']*["'][^>]*>/gi;
+  let m;
+  while ((m = re.exec(html))) {
+    empuja((m[0].match(/\b(?:data-src|data-original|data-lazy-src|src)="([^"]+)"/i) || ["", ""])[1]);
+  }
+  if (!out.length) {
+    const iW = html.indexOf("reader-wrap");
+    const zona = iW >= 0 ? html.slice(iW, iW + 400000) : html;
+    const reI = /<img[^>]*>/gi;
+    let mi;
+    while ((mi = reI.exec(zona))) {
+      const u = (mi[0].match(/\b(?:data-src|data-original|data-lazy-src|src)="([^"]+)"/i) || ["", ""])[1];
+      if (u && /\.(jpe?g|png|gif|webp)([?#]|$)/i.test(u)) empuja(u);
+    }
+  }
+  log("ZO lector: " + out.length + " páginas");
+  if (!out.length) {
+    const h = String(html || "");
+    const nW = (h.match(/reader-wrap/g) || []).length;
+    const nI = (h.match(/<img/g) || []).length;
+    log("ZO lector 0 imgs: " + h.length + "b, reader-wrap x" + nW + ", img x" + nI
+      + ": " + h.replace(/\s+/g, " ").slice(0, 200));
+  }
+  return out;
+}
+
 // ------------------------------------------------------ NHentai (nn)
 // Receta de keiyoushi (NHentaiTo.kt + multisrc GalleryAdults): listas
 // /search?q=…&sort=…, fichas #bigcontainer/#info, miniaturas en
@@ -4538,6 +5007,10 @@ function imgHeadersDeUrl(u) {
     return { Referer: NN_BASE + "/", "User-Agent": UA_ESCRITORIO };
   if (s.indexOf("/th/") === 0 || /(^|[./])tmohentai[.](com|app)([/:]|$)/i.test(s))
     return { Referer: TH_BASE + "/", "User-Agent": UA_MOVIL };
+  // v0.8.20 — ZonaTMO.org: sus portadas y páginas viven en la propia
+  // casa y su CDN (*.zonatmo.org), con la presentación de siempre.
+  if (s.indexOf("/zo/") === 0 || /(^|[.])zonatmo[.]org([/:]|$)/i.test(s))
+    return { Referer: ZO_BASE + "/", "User-Agent": UA_MOVIL };
   // v0.8.17 — ZonaTMO: sus portadas viven en zonatmo.to/wp-content y
   // las páginas del lector en cdn.zonatmo.to (misma presentación de la
   // casa, por si el CDN mira el Referer).
@@ -9404,6 +9877,28 @@ async function homeTree() {
     }
     // Las dos listas pagina la propia API (tops y listing).
     masPop = populares.length > 0; masRec = recientes.length > 0;
+  } else if (f.id === "zonatmoorg") {
+    // v0.8.20 — el Inicio de ZonaTMO.org: los populares de su
+    // biblioteca (likes_count) y las recién subidas de VERDAD
+    // (/ultimas-subidas, las filas que la persona ve en el navegador,
+    // resueltas con el suggest; respaldo: la biblioteca por creation).
+    // En PARALELO (la lección de siempre: un timeout no tumba el
+    // Inicio).
+    titPop = "Populares de ZonaTMO.org"; titPopEn = "Popular on ZonaTMO.org";
+    titRec = "Actualizados en ZonaTMO.org"; titRecEn = "Updated on ZonaTMO.org";
+    const zoRails = await Promise.allSettled([
+      zoHome(1, "likes_count"),
+      zoSubidas(1).then(async function (items) { return items || await zoHome(1, "creation"); }),
+    ]);
+    populares = zoRails[0].status === "fulfilled" ? zoRails[0].value : [];
+    recientes = zoRails[1].status === "fulfilled" ? zoRails[1].value : [];
+    if (zoRails[0].status === "rejected") log("ZO home pop: " + zoRails[0].reason);
+    if (zoRails[1].status === "rejected") log("ZO home rec: " + zoRails[1].reason);
+    if (!populares.length && !recientes.length) {
+      fuenteCaida = "ZonaTMO.org no responde: el sitio está caído o bloqueando la conexión. Cambia de fuente en la barra y vuelve a intentarlo más tarde.";
+    }
+    // La biblioteca y las subidas pagina la propia casa.
+    masPop = populares.length > 0; masRec = recientes.length > 0;
   } else {
     // v0.4.72 — armadura de la portada: LeerCapitulo y LectorXd pedían
     // su página SIN red de seguridad (esta línea es la que tumbar la
@@ -10825,6 +11320,17 @@ function catalogTree(c) {
       catDrop("Estado", "catStatus", ZT_ESTADOS, c.status, "catStatus"),
       catDrop("Orden", "catOrder", ORDEN_ZT, c.order, "catOrder"),
     ];
+  } else if (f.id === "zonatmoorg") {
+    // v0.8.20 — el catálogo de ZonaTMO.org como su biblioteca: género
+    // (los ids DINÁMICOS de la casa, cacheados una semana), tipo,
+    // demografía, estado y el orden de la plataforma.
+    drops = [
+      catDrop("Género", "catGenre", zoGeneros(), c.genre, "catGenre"),
+      catDrop("Tipo", "catType", ZO_TIPOS, c.type, "catType"),
+      catDrop("Demografía", "catDemo", ZO_DEMO, c.demo, "catDemo"),
+      catDrop("Estado", "catStatus", ZO_ESTADOS, c.status, "catStatus"),
+      catDrop("Orden", "catOrder", ORDEN_ZO, c.order, "catOrder"),
+    ];
   } else if (f.id === "tmohentai") {
     // v0.4.112 — los filtros de la /biblioteca de la plataforma de TMO.
     drops = [
@@ -10964,6 +11470,10 @@ async function cargarCatalogo(cat, page, conRuta) {
   } else if (f.id === "zonatmo") {
     const r2 = await ztCatalog(cat, page1);
     nuevos = r2.items; mas = r2.mas;
+  } else if (f.id === "zonatmoorg") {
+    const r2 = await zoCatalog(cat, page1);
+    nuevos = r2.items; mas = r2.mas;
+    if (r2.totalTxt) totalTxt = r2.totalTxt;
   } else {
     const html = await getHtmlDe(f, catalogoUrlDe(f, cat, page1));
     // v0.4.42 — LectorXd trae la lista de sus géneros en la misma
@@ -11219,6 +11729,10 @@ async function cargarRiel(key) {
         // v0.8.17 — los populares del mes de ZonaTMO pagina la propia
         // API (tops/views/month).
         nuevos = ztCards(await ztJson("/tops/views/month?page=" + page + "&postsPerPage=50"), 40);
+      } else if (f.id === "zonatmoorg") {
+        // v0.8.20 — los populares del .org continúan por su biblioteca
+        // (likes_count, la misma lista del Inicio).
+        nuevos = await zoHome(page, "likes_count", 30);
       } else if (f.id === "leercapitulo") {
         // v0.8.17 — las populares del Inicio de LeerCapitulo continúan
         // por el catálogo del sitio (la lista grande de la casa, la
@@ -11265,6 +11779,11 @@ async function cargarRiel(key) {
         // v0.8.17 — «Actualizados en ZonaTMO»: el listado por
         // last_chapter_date, la misma lista de la portada.
         nuevos = ztCards(await ztJson(ztRutaListado({ order: "last_chapter_date" }, page, "")), 30);
+      } else if (f.id === "zonatmoorg") {
+        // v0.8.20 — «Actualizados en ZonaTMO.org» continúa por
+        // /ultimas-subidas; sin filas, la biblioteca por creation (el
+        // mismo respaldo del Inicio).
+        nuevos = await zoSubidas(page) || await zoHome(page, "creation", 30);
       } else if (f.id === "lectorxd") {
         // v0.4.60 — «Recientes» de LectorXd: el catálogo con
         // orderBy=recent, el mismo «Ver todo» de la portada del sitio.
@@ -13897,6 +14416,7 @@ async function buscarEnFuente(f, q) {
   if (f.id === "mangaball") return await mbBuscar(q);
   if (f.id === "shademanga") return await smBuscar(q);
   if (f.id === "zonatmo") return await ztBuscar(q);
+  if (f.id === "zonatmoorg") return await zoBuscar(q);
   // v0.4.25 — LeerCapitulo ya no responde a "/?s=" (devuelve su portada):
   // su buscador vive ahora en la página del catálogo, "/manga/?q=…".
   const ruta = f.id === "lectorxd"
@@ -15731,6 +16251,11 @@ async function abrirCapitulo(d, idx, conRuta, retomar) {
         return { toast: "ZonaTMO anuncia " + images.length + " páginas pero su servidor las entrega vacías: este capítulo está roto en la casa (no es tu conexión ni el plugin). Prueba otro capítulo o lee la serie en otra fuente." };
       }
     }
+  } else if (fSer.id === "zonatmoorg") {
+    // v0.8.20 — el lector del espejo vivo (sin sonda: el vacío del CDN
+    // era cosa del .to congelado; aquí un capítulo sin páginas se
+    // confiesa solo con el aviso de «sin páginas» de siempre).
+    images = await zoImages(ch.url);
   } else {
     const html = await getHtmlDe(fSer, ch.url);
     images = readerImagesDe(fSer, html);
@@ -15950,6 +16475,14 @@ async function cargarSerie(url, conRuta) {
     meta = s.meta;
     meta.totalCaps = s.chapters.length;
     // ztSerie ya entrega los capítulos del 1 al más nuevo.
+    full = s.chapters.slice(0, TOPE_CAPS_SERIE);
+  } else if (f.id === "zonatmoorg") {
+    const s = await zoSerie(url);
+    if (s.aviso) return { toast: s.aviso };
+    meta = s.meta;
+    // Los otros nombres de la ficha viajan a AniTrack con el aviso.
+    meta.totalCaps = s.chapters.length;
+    // zoSerie ya entrega los capítulos del 1 al más nuevo.
     full = s.chapters.slice(0, TOPE_CAPS_SERIE);
   } else {
     const html = await getHtmlDe(f, url);
