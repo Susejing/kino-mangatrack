@@ -14,6 +14,20 @@
 // You should have received a copy of the GNU General Public License
 // along with this program.  If not, see <https://www.gnu.org/licenses/>.
 
+// MangaTrack v0.9.2 «ESTILO DE CASA» — las portadas ya pintan (la 0.9.1
+// puso las medidas en las escalas del kit) y llega la tarjeta PROPIA:
+// «Seguir leyendo» estrena la tarjeta de FILA al estilo de las piezas
+// elegantes de muestra de Kino («De un tirón»): la portada 2:3 en su
+// marco de 80 a la izquierda y su ficha a la derecha sobre el mat
+// teñido — la etiqueta «Cap. N» en el color primario, el título con
+// aire en dos líneas (los títulos largos ya no se aprietan) y el
+// subtítulo muted que invita a seguir; el toque abre la ficha del
+// manga. «Populares» conserva su Top 10 con el número gigante sobre la
+// portada, «Novedades» su galería con la insignia, y la portada de
+// cine sigue igual. Y con bangers.ttf ya en el repositorio, el
+// manifiesto CON fuentes viaja publicado: los encabezados de la
+// pantalla propia visten la tipografía Bangers (en las piezas del
+// Inicio mandan los estilos del sistema, como toda pieza de Kino).
 // MangaTrack v0.9.1 «LA GALERÍA DE VERDAD» — la cura de las ESCALAS: la
 // 0.9.0 vestía las tarjetas pero el teléfono TIRABA silenciosamente
 // sus medidas: el kit solo acepta paddings de la escala de espaciado
@@ -1368,7 +1382,7 @@
 // capítulos paginados y lector por cdn.zonatmo.to — su lado SFW
 // (erotic=0, como MangaOni con adulto=false; el +18 de la casa sigue
 // en TMOHentai).
-const VERSION = "0.9.1";
+const VERSION = "0.9.2";
 // 0.8.22 «EL VECINO DEL INICIO»: Kino 1.2.0 arregló el Inicio del
 // teléfono por pestañas y dejó que los plugins aportaran piezas.
 // MangaTrack estrena sus SECCIONES DEL INICIO (enhancements["44"],
@@ -6471,13 +6485,52 @@ function hsTarjeta(it, idx, numero) {
 // El riel horizontal: el margen de 16 va DENTRO de lo que se
 // desplaza (la fila nace donde el título de Kino y se sale por el
 // borde del teléfono — la receta de la guía).
-function hsRielDe(items, numerar) {
+// v0.9.2 — la tarjeta de FILA, el estilo propio de «Seguir leyendo»
+// (la casa de las muestras elegantes de Kino la usa en sus piezas de
+// muestras: «De un tirón»): a la izquierda la portada 2:3 en su marco
+// de 80 (TODO en la escala del kit) y a la derecha su FICHA sobre el
+// mat teñido — la etiqueta «Cap. N» en el color primario del tema, el
+// título h4 en dos líneas con aire (los títulos largos ya no se
+// apretan en una columnita) y el subtítulo muted que invita a seguir.
+// El toque de toda la tarjeta abre la ficha (go detail, sin
+// despertarnos).
+function hsTarjetaFila(it) {
+  const url = String((it && it.url) || "");
+  const titulo = String((it && it.title) || "").trim();
+  if (!url || !titulo || hsEs18(url)) return null;
+  const img = { type: "Image", url: String(it.poster || ""), aspect: "2:3",
+    fit: "cover", focus: "top", radius: "medium", alt: titulo, altEn: titulo,
+    fallback: { type: "Icon", name: "list", color: "muted" } };
+  const hdrs = imgHeadersDeUrl(url);
+  if (hdrs) img.headers = hdrs;
+  const label = String((it && it.label) || "").slice(0, 12);
+  const ficha = [];
+  if (label) ficha.push({ type: "Text", text: label, textEn: label,
+    style: "caption", bold: true, color: "primary" });
+  ficha.push({ type: "Text", text: titulo.slice(0, 60), textEn: titulo.slice(0, 60),
+    style: "h4", bold: true, maxLines: 2 });
+  ficha.push({ type: "Text", text: "Sigue donde quedaste", textEn: "Pick up where you left off",
+    style: "caption", color: "muted", maxLines: 1 });
+  return { type: "Card", flush: true, borderRadius: "large",
+    background: "primaryContainer",
+    onTap: { go: { screen: { route: "detail", args: { url: url } } } },
+    children: [
+      { type: "Row", crossAxisAlignment: "center", children: [
+        { type: "Column", width: 80, padding: { x: 4, top: 4, bottom: 4 },
+          children: [img] },
+        { type: "Column", width: 160, gap: 4, padding: { x: 12, top: 12, bottom: 12 },
+          children: ficha } ] } ] };
+}
+
+function hsRielDe(items, tipo) {
   const cards = [];
   const vistos = {};
   for (let i = 0; i < items.length && cards.length < 10; i++) {
     const u = String((items[i] && items[i].url) || "");
     if (!u || vistos[u]) continue;
-    const c = hsTarjeta(items[i], cards.length, numerar ? cards.length + 1 : 0);
+    const c = tipo === "fila"
+      ? hsTarjetaFila(items[i])
+      : hsTarjeta(items[i], cards.length, tipo === "numero" ? cards.length + 1 : 0);
     if (!c) continue;
     vistos[u] = 1;
     cards.push(c);
@@ -6534,7 +6587,7 @@ function hsRielGuardado(clave) {
 function hsSigue() {
   const items = hsHistItems().slice(0, 10);
   if (!items.length) return null;
-  const root = hsRielDe(items, false);
+  const root = hsRielDe(items, "fila");
   return root ? { ttlMinutes: 30, root: root } : null;
 }
 
@@ -6542,7 +6595,7 @@ async function hsPopulares() {
   let items = hsRielGuardado("riel:railPop");
   if (!items || !items.length) items = await hsMd("order[followedCount]=desc");
   if (!items || !items.length) return null;
-  const root = hsRielDe(items, true);
+  const root = hsRielDe(items, "numero");
   return root ? { ttlMinutes: 180, root: root } : null;
 }
 
@@ -6550,7 +6603,7 @@ async function hsNovedades() {
   let items = hsRielGuardado("riel:railRec");
   if (!items || !items.length) items = await hsMd("order[latestUploadedChapter]=desc");
   if (!items || !items.length) return null;
-  const root = hsRielDe(items, false);
+  const root = hsRielDe(items, "poster");
   return root ? { ttlMinutes: 180, root: root } : null;
 }
 
