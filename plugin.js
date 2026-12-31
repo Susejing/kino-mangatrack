@@ -1336,7 +1336,20 @@
 // capítulos paginados y lector por cdn.zonatmo.to — su lado SFW
 // (erotic=0, como MangaOni con adulto=false; el +18 de la casa sigue
 // en TMOHentai).
-const VERSION = "0.8.17";
+const VERSION = "0.8.18";
+// 0.8.18 «LOS OTROS NOMBRES DE ZONATMO»: la observación de la persona
+// clavó la causa raíz de por qué la misma serie marca en AniTrack
+// desde MangaDex o Mangas Oni pero no desde ZonaTMO: esas fuentes
+// mandan los OTROS NOMBRES de la serie (inglés, original, romaji) y
+// AniTrack los prueba cuando el título en español no da con nadie;
+// ZonaTMO mandaba SOLO su título (muchas veces traducido a máquina y
+// distinto del oficial). Su API ya trae esos nombres en la ficha
+// (alt_titles: inglés/coreano/original; synonyms) y ztSerie no los
+// leía. Ahora viajan como meta.alts (limpios, sin el propio título,
+// sin repetidos, hasta 4) y AniTrack los recibe igual que desde
+// cualquier otra fuente. Para las series oscuras cuya ficha en
+// ZonaTMO no trae nombres alternativos, AniTrack 0.15.19 ya las
+// cubre con su mapa verificado.
 // v0.8.10 — espera larga por TROZOS: kino.sleep solo acepta 0..5000 ms,
 // así que las carreras de 8/12/20/40 s esperan en cuotas de 5 s (una
 // cuota que falle por límite ya no revienta la carrera entera).
@@ -3527,6 +3540,21 @@ async function ztSerie(url) {
   const estadoTxt = ztNombresDe(m.status, ZT_ESTADO_NOMBRE)[0] || "";
   if (estadoTxt) meta.estado = /finalizado/i.test(estadoTxt) ? "Completo" : /pausado|cancelado/i.test(estadoTxt) ? "Pausado" : "En curso";
   if (m.score && m.score > 0) meta.puntos = "★ " + String(m.score).slice(0, 4);
+  // v0.8.18 — LOS OTROS NOMBRES DE ZONATMO: la ficha de la API trae
+  // alt_titles (inglés, coreano, original) y synonyms; hasta hoy se
+  // tiraban. Viajan como meta.alts para que AniTrack los pruebe
+  // cuando el título en español no calce — así la misma serie marca
+  // desde ZonaTMO igual que desde MangaDex o Mangas Oni. Sin el
+  // propio título, sin repetidos, hasta 4 (avisarAnitrack deduplica
+  // otra vez y manda 3).
+  const altsZt = [];
+  const altsZtSuma = (v) => {
+    const s = clean(String(v || "")).trim();
+    if (s && s.length >= 2 && s !== meta.title && altsZt.indexOf(s) < 0 && altsZt.length < 4) altsZt.push(s);
+  };
+  for (const s of (m.alt_titles || [])) altsZtSuma(s);
+  for (const s of (m.synonyms || [])) altsZtSuma(s && s.text);
+  if (altsZt.length) meta.alts = altsZt;
   // Los capítulos, página por página.
   const caps = [];
   const vistos = {};
