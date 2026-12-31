@@ -14,6 +14,19 @@
 // You should have received a copy of the GNU General Public License
 // along with this program.  If not, see <https://www.gnu.org/licenses/>.
 
+// MangaTrack v0.9.6 «EL CAPÍTULO QUE MUDÓ DE PUERTA» — reporte del
+// teléfono: la fuente ManhwaWeb carga su Inicio y sus fichas pero al
+// ENTRAR A UN CAPÍTULO cualquiera saltaba «No se pudo conectar con
+// ManhwaWeb (HTTP 404)». Causa verificada en vivo contra la API: la
+// casa MUDÓ la ruta del lector — /chapters/see/<id> responde 404 para
+// todos los capítulos y las páginas ahora viven en
+// /chapters/see_new/<id> con el array «img» en la RAÍZ del JSON (la
+// misma receta que adoptó la extensión oficial de la casa). CURA:
+// mwImages pide la ruta nueva y lee «img» de la raíz; la vieja queda
+// de RESPALDO con su formato de siempre (chapter.img), por si la casa
+// volviera atrás. El resto de la fuente no se toca: biblioteca,
+// fichas, búsqueda y rieles siguen en sus rutas de siempre (todas
+// verificadas vivas el mismo día).
 // MangaTrack v0.9.5 «LA VITRINA» — la persona estrenó las piezas
 // nuevas y volvió a la pantalla del plugin: «Lo que sigo» y «Seguir
 // leyendo» se ven bien con su marco del tema, pero «Recién
@@ -1431,7 +1444,7 @@
 // capítulos paginados y lector por cdn.zonatmo.to — su lado SFW
 // (erotic=0, como MangaOni con adulto=false; el +18 de la casa sigue
 // en TMOHentai).
-const VERSION = "0.9.5";
+const VERSION = "0.9.6";
 // 0.8.22 «EL VECINO DEL INICIO»: Kino 1.2.0 arregló el Inicio del
 // teléfono por pestañas y dejó que los plugins aportaran piezas.
 // MangaTrack estrena sus SECCIONES DEL INICIO (enhancements["44"],
@@ -2537,14 +2550,24 @@ async function mwSerie(url) {
   return { meta: meta, chapters: caps.slice(0, TOPE_CAPS_SERIE) };
 }
 
-// Las páginas del capítulo: /chapters/see/<id>-<cap>_<ver> trae el
-// array «img» con las direcciones https de las páginas.
+// Las páginas del capítulo. v0.9.6 — LA RUTA NUEVA DE LA CASA: la API
+// empezó a responder 404 en /chapters/see/<id> (verificado en vivo el
+// 31-dic-2026: el Inicio, las fichas y la biblioteca viven; el
+// capítulo no) y las páginas ahora viven en /chapters/see_new/<id>
+// con el array «img» en la RAÍZ del JSON — la receta de la extensión
+// oficial de ManhwaWeb. La ruta vieja queda de RESPALDO con su
+// formato de siempre (chapter.img), por si la casa volviera atrás.
 async function mwImages(url) {
   const id = String(url || "").replace(/^[/]mw[/]leer[/]/, "").replace(/[/]$/, "");
   if (!id) return [];
-  const j = await mwGet("/chapters/see/" + encodeURIComponent(id));
+  let j = null;
+  try {
+    j = await mwGet("/chapters/see_new/" + encodeURIComponent(id));
+  } catch (eNueva) {
+    j = await mwGet("/chapters/see/" + encodeURIComponent(id));
+  }
   const ch = (j && j.chapter) || {};
-  const imgs = Array.isArray(ch.img) ? ch.img : [];
+  const imgs = Array.isArray(j && j.img) ? j.img : (Array.isArray(ch.img) ? ch.img : []);
   const out = [];
   const seen = {};
   for (let i = 0; i < imgs.length; i++) {
