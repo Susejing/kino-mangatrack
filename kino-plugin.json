@@ -1,12 +1,12 @@
 {
   "id": "mangatrack",
   "name": "MangaTrack",
-  "version": "0.8.21",
+  "version": "0.8.22",
   "categories": [
     "manga"
   ],
   "creator": "Susejing",
-  "description": "Lee mangas en español en tu TV o teléfono (LeerCapitulo, LectorXd, MangaDex, InManga, MangaOni, Mangas.in, ManhwaWeb, MangaBall, ShadeManga, ZonaTMO y ZonaTMO.org), con vinculación a AniList en lote y riel de relacionados.",
+  "description": "Lee mangas en español en tu TV o teléfono (LeerCapitulo, LectorXd, MangaDex, InManga, MangaOni, Mangas.in, ManhwaWeb, MangaBall, ShadeManga, ZonaTMO y ZonaTMO.org), con vinculación a AniList en lote y riel de relacionados. Desde Kino 1.2.0 suma secciones y portada al Inicio del teléfono.",
   "apiVersion": 35,
   "entry": "plugin.js",
   "hosts": [
@@ -121,6 +121,62 @@
           ]
         }
       }
+    },
+    "44": {
+      "capabilities": [
+        "homeSections"
+      ],
+      "screen": {
+        "label": "MangaTrack",
+        "labelEn": "MangaTrack",
+        "menuOpens": "screen",
+        "opensFrom": [
+          "menu",
+          "settings"
+        ],
+        "icon": "bookmark"
+      },
+      "homeSections": [
+        {
+          "id": "sigue",
+          "title": "Seguir leyendo",
+          "titleEn": "Keep reading",
+          "icon": "bookmark",
+          "tabs": [
+            "manga",
+            "foryou"
+          ]
+        },
+        {
+          "id": "populares",
+          "title": "Populares de manga",
+          "titleEn": "Popular manga",
+          "icon": "star",
+          "tabs": [
+            "manga",
+            "foryou"
+          ]
+        },
+        {
+          "id": "novedades",
+          "title": "Novedades de manga",
+          "titleEn": "New manga",
+          "icon": "bolt",
+          "tabs": [
+            "manga"
+          ]
+        },
+        {
+          "id": "portada",
+          "kind": "cover",
+          "title": "Tu manga de hoy",
+          "titleEn": "Your manga today",
+          "icon": "heart",
+          "tabs": [
+            "manga"
+          ]
+        }
+      ]
     }
   },
   "debug": true,
@@ -181,7 +237,7 @@
   ],
   "signature": {
     "authorKey": "be399eb52081ebfee672d8dc768ee2ddb3c141a0fd55f8238c8c2290add57e7a",
-    "value": "7f85b5f1a24929bf33e7bc249eda6b9f8dc46709b6aa6d063c720f8978037ea1a515ec1070467259e635caaa5d7735c821161bcee885f39699d3cd79655ca109"
+    "value": "64518269b68ebb84a16adebfb4ad48360009e0dc5d56761dadbb65916779b02b317f7fceab1fdde1179924b19ca14231be216fa05d3f6a06727a42e476649806"
   },
   "provides": {
     "mangas": {
