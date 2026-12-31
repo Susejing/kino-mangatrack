@@ -1336,7 +1336,30 @@
 // capítulos paginados y lector por cdn.zonatmo.to — su lado SFW
 // (erotic=0, como MangaOni con adulto=false; el +18 de la casa sigue
 // en TMOHentai).
-const VERSION = "0.8.20";
+const VERSION = "0.8.21";
+// 0.8.21 «LA REVISIÓN DEL MODO 18+»: la persona pidió una revisión
+// profunda de la sección 18+ (casa por casa, sección por sección) y
+// clavó el síntoma con captura: «Populares de TMOHentai» y
+// «Recientes de TMOHentai» con el MISMO catálogo (Dog Trick y Una
+// mujer fácil de ligar en ambas filas). TRES CURAS. (1) TMOHENTAI
+// VUELVE A LA RECETA OFICIAL: la extensión keiyoushi de la casa pide
+// la /biblioteca como DOCUMENTO con page + order_item + order_dir
+// (leída de su TMOHentaiUnoriginal.kt en el repo de keiyoushi) —
+// thHome abandona el XHR del grid, que en el teléfono no distinguía
+// creation del orden por defecto, y pide el GET con los parámetros
+// exactos de la extensión. (2) LOS RIELES 18+ SIN CLONES: pase lo que
+// pase del otro lado, la fila de recientes NUNCA repite lo que la de
+// populares ya enseñó — tandas anchas (creation 40 en TMO, newest 40
+// en NHentai, 10 gids en hitomi, página siguiente en ExHentai si
+// hace falta) y, si después de eso no queda nada distinto, la NOTA
+// HONESTA en vez del riel clonado. (3) HITOMI GANA SU FILA DE
+// RECIENTES (la única casa que no la tenía: index-all.nozomi, la
+// lista cronológica de verdad) y el riel huérfano railCat18 se
+// RETIRA (nadie lo abría: la tarjeta del catálogo va a la pantalla
+// con filtros; solo gastaba almacén copiando a populares). NHentai y
+// ExHentai revisadas casa por casa: catálogo (idioma+orden en NN,
+// populares de una página honesta en EX), búsqueda, ficha y lector
+// quedan como estaban — ya estaban bien.
 // 0.8.20 «LA UNDÉCIMA FUENTE / ZonaTMO.org, la Casa Viva»: la
 // continuación natural del capítulo fantasma. zonatmo.to (la casa
 // ORIGINAL de la 0.8.17) quedó CONGELADA: sus últimas subidas reales
@@ -3216,9 +3239,20 @@ async function thGetBiblio(ruta) {
 }
 
 // Biblioteca paginada: populares por likes_count, recientes por creation.
-async function thHome(page, orden) {
-  return thCards(await thGetBiblio("/biblioteca?page=" + Math.max(1, page)
-    + "&order_item=" + (orden || "likes_count") + "&order_dir=desc"), 20);
+// v0.8.21 — LA RECETA OFICIAL, AL PIE DE LA LETRA: la extensión keiyoushi
+// de TMOHentai pide la /biblioteca como DOCUMENTO (Fetch.DOCUMENT) con
+// page + order_item + order_dir=desc — NO por el XHR del grid, que en el
+// teléfono no distinguía creation del orden por defecto y dejaba
+// «Populares» y «Recientes» con el mismo catálogo (la captura del 31-dic
+// lo confirmó: Dog Trick y Una mujer fácil de ligar en ambas filas). El
+// GET del documento trae los a.manga-card con su h3 y su portada, igual
+// que los lee la extensión. `max` amplio (40) sirve al dedup del Inicio
+// 18+: la tanda ancha de creation deja series nuevas aunque la casa
+// sirva el mismo orden que likes_count.
+async function thHome(page, orden, max) {
+  return thCards(await thGet("/biblioteca?page=" + Math.max(1, page)
+    + "&order_item=" + encodeURIComponent(orden || "likes_count")
+    + "&order_dir=desc"), max || 20);
 }
 
 // v0.4.114 — recientes de VERDAD: /ultimas-subidas. El teléfono siguió
@@ -4223,8 +4257,8 @@ function nnCards(html, max) {
   return out;
 }
 
-async function nnLista(sort, page) {
-  return nnCards(await nnGet("/search?q=*&sort=" + sort + "&page=" + Math.max(1, page)), 20);
+async function nnLista(sort, page, max) {
+  return nnCards(await nnGet("/search?q=*&sort=" + sort + "&page=" + Math.max(1, page)), max || 20);
 }
 
 // v0.4.112 — catálogo completo de NHentai con idioma y orden: su
@@ -9422,15 +9456,28 @@ async function home18Tree() {
     if (f18.id === "hitomi") {
       const ids = await hnNozomi("popular", "week", 1);
       populares = await hnCardsDeGids(ids.slice(0, 6), 6);
+      // v0.8.21 — EL RIEL QUE FALTABA: las recién añadidas del índice
+      // (index-all.nozomi, la lista cronológica de la casa). Se piden 10
+      // gids: la fila sobrevive al dedup contra las populares sin pedir
+      // nada extra (el presupuesto: cada tarjeta cuesta un galleryblock;
+      // 16 bloques + 2 nozomi, y hitomi responde al vuelo).
+      const idsRec = await hnNozomi("index", "", 1);
+      recientes = await hnCardsDeGids(idsRec.slice(0, 10), 10);
     } else if (f18.id === "tmohentai") {
       populares = await thHome(1, "likes_count");
       await kino.sleep(1100);   // su rate limit: 1 pedido por segundo
       // v0.4.114 — recientes por /ultimas-subidas (la biblioteca por
       // creation daba la MISMA fila que populares en el teléfono).
-      recientes = (await thSubidas(1)) || (await thHome(1, "creation"));
+      // v0.8.21 — si las subidas no traen filas, la biblioteca por
+      // creation CON TANDA ANCHA (40): el dedup de abajo deja las
+      // series nuevas aunque la casa sirva el mismo orden que los
+      // gustados (la captura del 31-dic: ambas filas clavadas).
+      recientes = (await thSubidas(1)) || (await thHome(1, "creation", 40));
     } else if (f18.id === "nhentaito") {
       populares = await nnLista("most-favorited", 1);
-      recientes = await nnLista("newest", 1);
+      // v0.8.21 — tanda ancha también aquí: el dedup del Inicio 18+
+      // necesita margen para dejar lo nuevo sin repetir lo de arriba.
+      recientes = await nnLista("newest", 1, 40);
     } else {
       populares = await exHome("popular", 1);
       recientes = await exHome("recientes", 1);
@@ -9439,6 +9486,35 @@ async function home18Tree() {
     log("home 18+ " + f18.id + ": " + ((e && e.message) || e));
     caida = (e && e.userMessage) || (f18.nombre + " no respondió.");
   }
+  // v0.8.21 — LOS RIELES 18+ SIN CLONES: la captura del 31-dic enseñó
+  // «Populares de TMOHentai» y «Recientes de TMOHentai» con el MISMO
+  // catálogo (Dog Trick y Una mujer fácil de ligar en ambas filas): la
+  // casa no distingue sus órdenes o lo nuevo coincide con lo gustado.
+  // La cura esstructural: el riel de recientes nunca repite lo que el
+  // de populares ya enseñó — fuera las vistas y, si no quedó nada, la
+  // tanda siguiente de recientes rellena (ExHentai es el único que
+  // necesita una página más; las demás ya trajeron tanda ancha). Y si
+  // después de eso no hay nada distinto, la NOTA HONESTA en vez del
+  // riel clonado.
+  const vistos18 = {};
+  for (const it of populares) vistos18[it.url] = 1;
+  let recientes18 = recientes.filter((x) => !vistos18[x.url]);
+  if (populares.length && recientes.length && !recientes18.length) {
+    try {
+      if (f18.id === "exhentai") {
+        recientes18 = (await exHome("recientes", 2)).filter((x) => !vistos18[x.url]);
+      }
+    } catch (eR) { log("recientes 18+ sin relleno: " + ((eR && eR.message) || eR)); }
+  }
+  if (recientes18.length) recientes = recientes18.slice(0, 20);
+  else if (recientes.length && populares.length) {
+    // La casa no trajo NADA distinto: el riel clonado no se dibuja (la
+    // nota honesta ocupa su lugar; el riel de populares y el catálogo
+    // completo siguen a un toque).
+    log("riel recientes 18+ clonado: retirado (" + f18.nombre + ")");
+    recientes = [];
+  }
+  const sinNuevas18 = populares.length > 0 && !recientes.length && !caida;
   const vp18 = {};
   populares = populares.filter((x) => (!vp18[x.url] && (vp18[x.url] = 1)));
   const vr18 = {};
@@ -9461,8 +9537,11 @@ async function home18Tree() {
     titEn: "Popular on " + f18.nombre, items: populares, page: 1, mas: mas18, start: 0 });
   if (recientes.length) guardarRiel18("railRec18", { f: f18.id, tit: "Recientes de " + f18.nombre,
     titEn: "Recent on " + f18.nombre, items: recientes, page: 1, mas: true, start: 0 });
-  if (populares.length) guardarRiel18("railCat18", { f: f18.id, tit: "Catálogo completo · " + f18.nombre,
-    titEn: "Full catalog · " + f18.nombre, items: populares, page: 1, mas: mas18, start: 0 });
+  // v0.8.21 — el riel «railCat18» se RETIRA: era un huérfano (nadie lo
+  // abría: la tarjeta «Catálogo completo» va a la pantalla del catálogo
+  // con filtros, cat18Open) y solo gastaba almacén copiando a populares.
+  // El verMas de un railCat18 VIEJO que quede en el almacén de alguien
+  // sigue atendido en su rama (carga populares), por si las dudas.
   // v0.4.112 — la tarjeta «Catálogo completo» abre la PANTALLA del
   // catálogo con los filtros de la casa (el método ShadeManga): orden
   // e idioma (hitomi, NHentai) u orden, tipo, demografía y estado (TMO).
@@ -9544,6 +9623,13 @@ async function home18Tree() {
     .concat(hero18)
     .concat(aviso18)
     .concat(railOf("Populares de " + f18.nombre, "Popular on " + f18.nombre, populares, "railPop18", "p-"))
+    // v0.8.21 — la nota honesta donde iría el riel clonado: lo más
+    // nuevo coincide con lo más gustado AHORA; el catálogo completo
+    // (con su orden de recientes) está a un toque abajo.
+    .concat(sinNuevas18 ? [{ type: "Text",
+      text: "Ahora mismo lo más nuevo de " + f18.nombre + " coincide con lo más gustado: no hay series distintas para la fila de recientes.",
+      textEn: "Right now the newest on " + f18.nombre + " matches the most liked: no distinct series for the recent row.",
+      style: "caption", color: "muted", padding: 16 }] : [])
     .concat(railOf("Recientes de " + f18.nombre, "Recent on " + f18.nombre, recientes, "railRec18", "r-"))
     .concat(cat18)
     .concat([{ type: "Card", key: "busca18", flush: true, onTap: { event: "goSearch" },
