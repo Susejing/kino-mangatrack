@@ -14,6 +14,23 @@
 // You should have received a copy of the GNU General Public License
 // along with this program.  If not, see <https://www.gnu.org/licenses/>.
 
+// MangaTrack v0.9.5 «LA VITRINA» — la persona estrenó las piezas
+// nuevas y volvió a la pantalla del plugin: «Lo que sigo» y «Seguir
+// leyendo» se ven bien con su marco del tema, pero «Recién
+// actualizados», «Series añadidas» y la Estantería (favoritos y
+// colecciones) mostraban las portadas SIN el marco. DOS CURAS.
+// (1) EL MAT EN TODAS PARTES: el mat de galería (fondo
+// primaryContainer + portada corrida 4 hacia adentro) deja de ser
+// exclusivo de los rieles y viste TODAS las tarjetas de póster de la
+// casa: las cuadrículas («Recién actualizados», «Series añadidas»,
+// catálogo, «Ver más»), la Estantería y las colecciones (favCard),
+// «Para ti» y el Descubrir (paraCard) y los Rankings (rankCard y el
+// podio). (2) EL TÍTULO ACOTADO: en un riel horizontal un texto pide
+// ancho infinito y un título largo ESTIRABA su tarjeta (la lección de
+// «El Gran Villano Hermano Mayor…»): el título y su subtítulo viajan
+// atados al ANCHO de la portada (los mismos tokens 160/200 por clase)
+// con el mismo aire de 4 — las tarjetas de títulos largos ya no
+// crecen más que las de títulos cortos.
 // MangaTrack v0.9.4 «LA REDACCIÓN» — la persona estrenó la 0.9.3 y
 // pidió las tarjetas de estilo TV de Kino que le enseñaron las
 // muestras: sinopsis, horarios y géneros. TRES ESTRENOS. (1) LA
@@ -1414,7 +1431,7 @@
 // capítulos paginados y lector por cdn.zonatmo.to — su lado SFW
 // (erotic=0, como MangaOni con adulto=false; el +18 de la casa sigue
 // en TMOHentai).
-const VERSION = "0.9.4";
+const VERSION = "0.9.5";
 // 0.8.22 «EL VECINO DEL INICIO»: Kino 1.2.0 arregló el Inicio del
 // teléfono por pestañas y dejó que los plugins aportaran piezas.
 // MangaTrack estrena sus SECCIONES DEL INICIO (enhancements["44"],
@@ -9709,23 +9726,33 @@ function posterCard(it, prefix, rail, idx) {
   // Las casas con muro viajan con su presentación para el pintor.
   const hdrs = imgHeadersDeUrl(it.url);
   if (hdrs) img.headers = hdrs;
+  const titulo = textoTitulo(it.title);
+  const sub = it.label ? { type: "Text", text: it.label, textEn: it.label,
+    style: "caption", maxLines: 1, color: "muted", padding: { x: 8, bottom: 8 } } : null;
   const card = {
     type: "Card", key: serieKey(prefix, it.url), flush: true,
     borderRadius: "large",
     onTap: { event: "openSeries", arg: it.url },
-    children: [img, textoTitulo(it.title)]
-      .concat(it.label ? [{ type: "Text", text: it.label, textEn: it.label,
-        style: "caption", maxLines: 1, color: "muted", padding: { x: 8, bottom: 8 } }] : []),
+    children: [img, titulo].concat(sub ? [sub] : []),
   };
   if (it.nuevo) card.badge = { text: "NUEVO", textEn: "NEW" }; // esquina de la Card (Task 15)
-  // v0.9.0 «LA GALERÍA» — en los RIELES la tarjeta viste su MAT de
-  // galería (el look de las piezas del Inicio de Kino 1.2.0): fondo
-  // primaryContainer en la Card y la portada corrida 6 hacia adentro
-  // para que el tono asome por los bordes. Las cuadrículas quedan
-  // limpias (la dieta de siempre); el rol lo dibuja cualquier Kino.
+  // v0.9.5 «LA VITRINA» — el mat de galería viste TODAS las tarjetas
+  // de la pantalla (0.9.0 lo daba solo a los rieles y la persona echó
+  // de menos el marco en «Recién actualizados», «Series añadidas», el
+  // catálogo, «Ver más», la Estantería y las colecciones): fondo
+  // primaryContainer y la portada corrida 4 hacia adentro, para que
+  // el tono del tema asome por los bordes en todas partes igual.
+  card.background = "primaryContainer";
+  img.margin = { x: 4, top: 4 };
   if (rail) {
-    card.background = "primaryContainer";
-    img.margin = { x: 4, top: 4 };
+    // v0.9.5 — EL TÍTULO ACOTADO: en un riel horizontal el texto pide
+    // ancho infinito y un título largo ESTIRABA su tarjeta (la lección
+    // de «El Gran Villano Hermano Mayor…»): el título y su subtítulo
+    // viajan atados al ANCHO de la portada (los mismos tokens), con
+    // el mismo aire de 4 — la tarjeta ya no crece por un nombre largo.
+    titulo.width = { compact: 160, expanded: 200 };
+    titulo.margin = { x: 4 };
+    if (sub) { sub.width = { compact: 160, expanded: 200 }; sub.margin = { x: 4 }; }
   }
   return card;
 }
@@ -14480,12 +14507,19 @@ function colElegirTree(state) {
 function favCard(it) {
   const titulo = String(it.title || "");
   const fSer = fuenteDeUrl(it.url);
+  // v0.9.5 «LA VITRINA» — la Estantería («Mis favoritos») y las
+  // colecciones abiertas visten el mismo mat de galería que los
+  // rieles: fondo primaryContainer y la portada corrida 4 hacia
+  // adentro (la persona lo pidió: el marco verde en todas partes).
+  const img = { type: "Image", url: it.poster || "", aspect: "2:3", fit: "cover", focus: "top", alt: titulo, altEn: titulo,
+      fallback: { type: "Column", padding: 16, crossAxisAlignment: "center",
+        children: [{ type: "Icon", name: "list", color: "muted" }] } };
+  img.margin = { x: 4, top: 4 };
   return {
     type: "Card", key: serieKey("f-", it.url), flush: true, borderRadius: "large",
+    background: "primaryContainer",
     onTap: { event: "openSeries", arg: it.url },
-    children: [{ type: "Image", url: it.poster || "", aspect: "2:3", fit: "cover", focus: "top", alt: titulo, altEn: titulo,
-        fallback: { type: "Column", padding: 16, crossAxisAlignment: "center",
-          children: [{ type: "Icon", name: "list", color: "muted" }] } }]
+    children: [img]
       .concat([textoTitulo(titulo)])
       .concat([{ type: "Text", text: (fSer && fSer.nombre) || "",
         textEn: (fSer && fSer.nombre) || "", style: "caption", maxLines: 1, color: "muted", padding: 8 }]),
@@ -14566,12 +14600,16 @@ const RANK_TOPE = 240;
 function rankCard(m, pos) {
   const titulo = alTitulo(m);
   const notaTxt = (m.nota === null || m.nota === undefined) ? "-" : (m.nota / 10).toFixed(1);
-  return { type: "Card", key: "rk-" + m.id, flush: true,
+  // v0.9.5 «LA VITRINA» — el mat de galería también en la cuadrícula
+  // de Rankings (el mismo aire del resto de la casa).
+  const img = { type: "Image", url: m.cover, aspect: "2:3", fit: "cover", focus: "top", alt: titulo, altEn: titulo,
+    fallback: { type: "Column", padding: 16, crossAxisAlignment: "center",
+      children: [{ type: "Icon", name: "list", color: "muted" }] } };
+  img.margin = { x: 4, top: 4 };
+  return { type: "Card", key: "rk-" + m.id, flush: true, background: "primaryContainer",
     onTap: { event: "rankAbrir", arg: String(m.id) },
     children: [
-      { type: "Image", url: m.cover, aspect: "2:3", fit: "cover", focus: "top", alt: titulo, altEn: titulo,
-        fallback: { type: "Column", padding: 16, crossAxisAlignment: "center",
-          children: [{ type: "Icon", name: "list", color: "muted" }] } },
+      img,
       textoTitulo(titulo),
       { type: "Text", text: "#" + pos + " · ★ " + notaTxt,
         textEn: "#" + pos + " · ★ " + notaTxt, style: "caption", maxLines: 1, color: "muted", padding: 8 },
@@ -14600,12 +14638,15 @@ function rankLineaDatos(m) {
 function rankPodio(m, pos) {
   const titulo = alTitulo(m);
   const medalla = pos === 1 ? "🥇 " : (pos === 2 ? "🥈 " : "🥉 ");
-  return { type: "Card", key: "rkd-" + m.id, flex: 1, flush: true,
+  // v0.9.5 «LA VITRINA» — el podio también viste el mat de la casa.
+  const imgPodio = { type: "Image", url: m.cover, aspect: "2:3", fit: "cover", focus: "top", alt: titulo, altEn: titulo,
+    fallback: { type: "Column", padding: 16, crossAxisAlignment: "center",
+      children: [{ type: "Icon", name: "list", color: "muted" }] } };
+  imgPodio.margin = { x: 4, top: 4 };
+  return { type: "Card", key: "rkd-" + m.id, flex: 1, flush: true, background: "primaryContainer",
     onTap: { event: "rankAbrir", arg: String(m.id) },
     children: [
-      { type: "Image", url: m.cover, aspect: "2:3", fit: "cover", focus: "top", alt: titulo, altEn: titulo,
-        fallback: { type: "Column", padding: 16, crossAxisAlignment: "center",
-          children: [{ type: "Icon", name: "list", color: "muted" }] } },
+      imgPodio,
       textoTitulo(titulo),
       { type: "Text", text: medalla + rankLineaDatos(m),
         textEn: medalla + rankLineaDatos(m), style: "caption", maxLines: 1, color: "muted", padding: 8 },
@@ -15734,12 +15775,24 @@ function paraCard(it, rail) {
     fallback: { type: "Icon", name: "list", color: "muted" },
   };
   if (rail) img.width = { compact: 160, expanded: 200 };
+  // v0.9.5 «LA VITRINA» — el mat de galería también en «Para ti» y el
+  // Descubrir (antes iban sin marco) y, en el riel, el título y su
+  // «por qué» ACOTADOS al ancho de la portada: un título largo ya no
+  // estira la tarjeta (la lección de «El Gran Villano Hermano Mayor…»).
+  const tt = textoTitulo(titulo);
+  const pq = it.porque ? { type: "Text", text: String(it.porque).slice(0, 40),
+    textEn: String(it.porque).slice(0, 40),
+    style: "caption", maxLines: 1, color: "muted", padding: { x: 8, bottom: 8 } } : null;
+  img.margin = { x: 4, top: 4 };
+  if (rail) {
+    tt.width = { compact: 160, expanded: 200 };
+    tt.margin = { x: 4 };
+    if (pq) { pq.width = { compact: 160, expanded: 200 }; pq.margin = { x: 4 }; }
+  }
   return { type: "Card", key: "pt-" + it.id, flush: true, borderRadius: "large",
+    background: "primaryContainer",
     onTap: { event: "paraAbrir", arg: String(it.id) },
-    children: [img, textoTitulo(titulo)]
-      .concat(it.porque ? [{ type: "Text", text: String(it.porque).slice(0, 40),
-        textEn: String(it.porque).slice(0, 40),
-        style: "caption", maxLines: 1, color: "muted", padding: { x: 8, bottom: 8 } }] : []) };
+    children: [img, tt].concat(pq ? [pq] : []) };
 }
 
 // El riel «Para ti» del Inicio: si ya hay sugerencias (caché de 12 h),
