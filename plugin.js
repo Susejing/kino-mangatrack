@@ -14,6 +14,15 @@
 // You should have received a copy of the GNU General Public License
 // along with this program.  If not, see <https://www.gnu.org/licenses/>.
 
+// MangaTrack v0.9.1 «LA GALERÍA DE VERDAD» — la cura de las ESCALAS: la
+// 0.9.0 vestía las tarjetas pero el teléfono TIRABA silenciosamente
+// sus medidas: el kit solo acepta paddings de la escala de espaciado
+// (0, 4, 8, 12, 16, 24, 32, 48) y anchos de la de tamaño (16, 24, 32,
+// 40, 48, 64, 80, 96, 120, 160, 200, 240, 320, 400, 480, 560, 640);
+// los paddings de 6 y 10 y el ancho de 124 morían al validar, la
+// portada quedaba sin sitio y solo el mat y el título asomaban (lo
+// que la persona vio en sus capturas). Ahora todo mide en escala: la
+// portada 2:3 con ancho 120 y margen de 4 para que el color asome.
 // MangaTrack v0.9.0 «LA GALERÍA» — el traje elegante pedido por la
 // persona con las capturas en la mano: sus piezas del Inicio de Kino
 // 1.2.0 funcionaban pero se veían planas (columnitas de póster y
@@ -26,7 +35,7 @@
 // el contenedor teñido del tema: claro en los temas claros, tonal en
 // los oscuros), que apiVersion 14 ya dibuja. (1) Las tarjetas de las
 // piezas: Card flush de esquinas grandes con fondo primaryContainer,
-// la portada 2:3 adentro con su margen de 6 para que el color asome,
+// la portada 2:3 adentro con su margen de 4 para que el color asome,
 // el título sobre el marco y la insignia «Cap. N» en la esquina de la
 // Card (el puesto del NUEVO); «Populares» estrena su número ENORME
 // pintado SOBRE la portada en el color primario del tema (la firma del
@@ -1359,7 +1368,7 @@
 // capítulos paginados y lector por cdn.zonatmo.to — su lado SFW
 // (erotic=0, como MangaOni con adulto=false; el +18 de la casa sigue
 // en TMOHentai).
-const VERSION = "0.9.0";
+const VERSION = "0.9.1";
 // 0.8.22 «EL VECINO DEL INICIO»: Kino 1.2.0 arregló el Inicio del
 // teléfono por pestañas y dejó que los plugins aportaran piezas.
 // MangaTrack estrena sus SECCIONES DEL INICIO (enhancements["44"],
@@ -6419,8 +6428,10 @@ function hsEs18(url) { return HS_RE_18.test(String(url || "")); }
 // su MAT teñido (background primaryContainer, el rol de contenedor del
 // tema que apiVersion 14 ya dibuja: claro en temas claros, tonal en
 // los oscuros — los hex del dibujo 44 quedan fuera porque la base
-// sigue en 35), la portada 2:3 adentro (margen de 6 para que el color
-// asome por los bordes), el título sobre el mat, la insignia «Cap. N»
+// sigue en 35), la portada 2:3 adentro (margen de 4, TODO en la escala
+// del kit: paddings 0/4/8/12/16/24/32/48 y anchos 16/24/…/120/160/… —
+// fuera de escala el teléfono TIRA la medida y la 0.9.0 se quedaba
+// sin portada), el título sobre el mat, la insignia «Cap. N»
 // en la esquina de la Card (el puesto del NUEVO de la casa) y, cuando
 // va numerada (Populares), el número ENORME pintado SOBRE la portada
 // en el color primario, como el Top 10 del Inicio del plugin. El toque
@@ -6447,9 +6458,9 @@ function hsTarjeta(it, idx, numero) {
     onTap: { go: { screen: { route: "detail", args: { url: url } } } },
     background: "primaryContainer",
     children: [
-      { type: "Column", width: 124, padding: { x: 6, top: 6 }, children: [tapa] },
+      { type: "Column", width: 120, padding: { x: 4, top: 4 }, children: [tapa] },
       { type: "Text", text: titulo.slice(0, 60), textEn: titulo.slice(0, 60),
-        style: "caption", maxLines: 2, padding: { x: 10, top: 6, bottom: 8 } },
+        style: "caption", maxLines: 2, padding: { x: 8, top: 4, bottom: 8 } },
     ] };
   // «Cap. N» en la esquina de la Card, el mismo puesto del NUEVO.
   const label = String((it && it.label) || "").slice(0, 12);
@@ -6584,7 +6595,7 @@ function hsPortada() {
   const root = { type: "Card", flush: true, borderRadius: "large",
     background: "primaryContainer",
     onTap: { go: { screen: { route: "detail", args: { url: String(it.url) } } } },
-    children: [img, { type: "Column", gap: 4, padding: { x: 14, top: 10, bottom: 12 },
+    children: [img, { type: "Column", gap: 4, padding: { x: 12, top: 8, bottom: 12 },
       children: [
         { type: "Text", text: etiqueta.text, textEn: etiqueta.textEn,
           style: "caption", bold: true, color: "primary" },
@@ -9468,7 +9479,7 @@ function posterCard(it, prefix, rail, idx) {
   // limpias (la dieta de siempre); el rol lo dibuja cualquier Kino.
   if (rail) {
     card.background = "primaryContainer";
-    img.margin = { x: 6, top: 6 };
+    img.margin = { x: 4, top: 4 };
   }
   return card;
 }
