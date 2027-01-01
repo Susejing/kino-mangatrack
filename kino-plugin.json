@@ -5,8 +5,16 @@
   "categories": [
     "manga"
   ],
+  "screenshots": [
+    "preview-1.jpg",
+    "preview-2.jpg",
+    "preview-3.jpg",
+    "preview-4.jpg",
+    "preview-5.jpg",
+    "preview-6.jpg"
+  ],
   "creator": "Susejing",
-  "description": "Lee mangas en español en tu TV o teléfono (LeerCapitulo, LectorXd, MangaDex, InManga, MangaOni, Mangas.in, ManhwaWeb, MangaBall, ShadeManga, ZonaTMO y ZonaTMO.org), con vinculación a AniList en lote y riel de relacionados. Desde Kino 1.2.0 suma secciones y portada al Inicio del teléfono.",
+  "description": "Disfruta de tus mangas favoritos en MangaTrack: más de 10 fuentes en español (LeerCapítulo, MangaDex, ZonaTMO y más), estantería con colecciones y reseñas, sincroniza tu AniList, recomendaciones con IA, salas de lectura con amigos, avisos de capítulos nuevos y respaldo en Telegram.",
   "apiVersion": 35,
   "entry": "plugin.js",
   "hosts": [
